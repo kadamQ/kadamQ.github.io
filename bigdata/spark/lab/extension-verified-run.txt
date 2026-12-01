@@ -1,0 +1,304 @@
+Spark teaching extensions: verified execution
+Date: 2026-12-01 UTC
+Environment: Linux, Python 3.12.14, PySpark 4.3.0, py4j 0.10.9.9,
+OpenJDK 21.0.13.1. Spark master: local[2].
+
+BASE LAB PAUSE COMPATIBILITY CHECK
+
+The same controlling-terminal fix was applied to spark_lab.py's --pause branch.
+Using the environment below, spark-submit --master 'local[2]' spark_lab.py --pause
+ran in a real pseudo-terminal. The prompt was observed, Enter was sent, and the
+process exited with code 0. The source diff changes only pause input handling;
+existing APIs and non-pause behavior are unchanged. The whitespace check passed.
+
+The verification virtual environment was outside the repository. Commands below
+use <verification-venv> for its path and <lab-directory> for the extracted lab.
+SPARK_LOCAL_IP=127.0.0.1 was needed for local driver binding in this container.
+No cluster, HDFS service, Hive server, or external event producer was used.
+
+COMMANDS AND OUTCOMES
+
+1. Full base and extension test discovery, from <lab-directory>:
+   SPARK_LOCAL_IP=127.0.0.1 PYSPARK_PYTHON=<verification-venv>/bin/python \
+     <verification-venv>/bin/python -m unittest discover -v
+   Exit code: 0. All 12 tests passed (5 original, 7 extension checks).
+   Streaming expectations came from two known JSON batches, not elapsed time.
+
+2. Interactive CSV analysis:
+   SPARK_LOCAL_IP=127.0.0.1 PYSPARK_PYTHON=<verification-venv>/bin/python \
+     <verification-venv>/bin/spark-submit --master 'local[2]' \
+     dataframe_analysis.py --pause
+   Executed in a real pseudo-terminal. The live UI API was queried while paused;
+   then Enter was sent to the controlling terminal. Exit code: 0.
+   The script reads /dev/tty because spark-submit does not forward stdin to its
+   Python child. An initial input()-based version could not be released by Enter;
+   the corrected terminal-reading version was then rerun successfully.
+
+3. Generated-event streaming smoke run:
+   SPARK_LOCAL_IP=127.0.0.1 PYSPARK_PYTHON=<verification-venv>/bin/python \
+     <verification-venv>/bin/spark-submit --master 'local[2]' \
+     structured_streaming.py --seconds 12
+   Exit code: 0. This run printed an empty initial batch followed by five
+   cumulative result tables. These timings and counts are observations only;
+   they are not fixed expected values for future runs.
+
+4. Python compilation and git whitespace checks exited 0.
+
+OBSERVED WARNINGS
+
+The successful runs emitted the incubating JDK vector-module warning, the
+native-Hadoop-library fallback warning, and a container network-interface/MAC
+warning. Structured Streaming reported that Adaptive Query Execution is disabled
+for this stateful workload. Its first batch took 2215 ms against a 2000 ms trigger
+interval. Shutdown emitted 'Cannot find active jobs' while cancelling an already
+idle streaming job group. The query and process still exited successfully.
+These observations are not a performance benchmark or a delivery guarantee.
+
+LIVE UI OBSERVATIONS
+
+All six named groups were present, and every observed job was SUCCEEDED.
+  analysis-grouped: jobs 7, 8
+  analysis-input: jobs 0, 1, 2, 3, 4
+  analysis-projection: jobs 5
+  analysis-slow: jobs 6
+  analysis-sql: jobs 11, 12
+  analysis-summary: jobs 9, 10
+
+There were 13 successful jobs in this run; a group can contain several jobs.
+The Storage API reported one cached partition with storage level
+"Disk Memory Deserialized 1x Replicated".
+Grouped aggregation wrote 269 shuffle bytes in stage 9 and read 269 in stage 11;
+the equivalent SQL query wrote/read the same amount in stages 15/17. These
+specific IDs, byte counts, and task counts may differ on another run. The printed
+physical plan below contains a cached scan, partial/final aggregation, Exchange,
+and AdaptiveSparkPlan.
+
+AUTOMATED CHECK OUTPUT
+
+test_global_statistics_use_seven_observed_durations (test_spark_extensions.SparkExtensionTests.test_global_statistics_use_seven_observed_durations) ... ok
+test_grouped_statistics_match_hand_calculated_values (test_spark_extensions.SparkExtensionTests.test_grouped_statistics_match_hand_calculated_values) ... ok
+test_missing_paths_and_durations_are_both_excluded (test_spark_extensions.SparkExtensionTests.test_missing_paths_and_durations_are_both_excluded) ... ok
+test_projection_converts_milliseconds_to_seconds (test_spark_extensions.SparkExtensionTests.test_projection_converts_milliseconds_to_seconds) ... ok
+test_slow_filter_includes_the_eighty_millisecond_boundary (test_spark_extensions.SparkExtensionTests.test_slow_filter_includes_the_eighty_millisecond_boundary) ... ok
+test_sql_statistics_use_the_same_clean_rows (test_spark_extensions.SparkExtensionTests.test_sql_statistics_use_the_same_clean_rows) ... ok
+test_streaming_totals_accumulate_across_two_known_batches (test_spark_extensions.SparkExtensionTests.test_streaming_totals_accumulate_across_two_known_batches) ... ok
+test_dataframe_totals_counts_and_weighted_average (test_spark_lab.SparkLabTests.test_dataframe_totals_counts_and_weighted_average) ... ok
+test_missing_response_is_excluded_before_aggregation (test_spark_lab.SparkLabTests.test_missing_response_is_excluded_before_aggregation) ... ok
+test_rdd_merges_sums_and_counts_across_partitions (test_spark_lab.SparkLabTests.test_rdd_merges_sums_and_counts_across_partitions) ... ok
+test_sql_returns_the_hand_calculated_result (test_spark_lab.SparkLabTests.test_sql_returns_the_hand_calculated_result) ... ok
+test_word_count_matches_the_hadoop_exercise (test_spark_lab.SparkLabTests.test_word_count_matches_the_hadoop_exercise) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 17.343s
+
+OK
+
+CSV ANALYSIS OUTPUT
+
+Spark version: 4.3.0
+Master: local[2]
+Spark UI while this program is running: http://localhost:4040
+
+Explicit input schema:
+root
+ |-- path: string (nullable = true)
+ |-- response_ms: double (nullable = true)
+
+Input rows: 8
+Non-null rows: 7
+
+Projection and derived seconds:
++--------+-----------+----------------+
+|path    |response_ms|response_seconds|
++--------+-----------+----------------+
+|/courses|80.0       |0.08            |
+|/courses|120.0      |0.12            |
+|/library|50.0       |0.05            |
+|/library|70.0       |0.07            |
+|/search |10.0       |0.01            |
+|/search |20.0       |0.02            |
+|/search |90.0       |0.09            |
++--------+-----------+----------------+
+
+
+Slow requests for this exercise (response_ms >= 80):
++--------+-----------+
+|path    |response_ms|
++--------+-----------+
+|/courses|80.0       |
+|/courses|120.0      |
+|/search |90.0       |
++--------+-----------+
+
+
+Grouped physical plan before the result action:
+== Physical Plan ==
+AdaptiveSparkPlan (8)
++- HashAggregate (7)
+   +- Exchange (6)
+      +- HashAggregate (5)
+         +- InMemoryTableScan (1)
+               +- InMemoryRelation (2)
+                     +- * Filter (4)
+                        +- Scan csv  (3)
+
+
+(1) InMemoryTableScan
+Output [2]: [path#0, response_ms#1]
+Arguments: [path#0, response_ms#1]
+
+(2) InMemoryRelation
+Arguments: [path#0, response_ms#1], StorageLevel(disk, memory, deserialized, 1 replicas)
+
+(3) Scan csv 
+Output [2]: [path#0, response_ms#1]
+Batched: false
+Location: InMemoryFileIndex [file:<lab-directory>/requests.csv]
+PushedFilters: [IsNotNull(path), IsNotNull(response_ms)]
+ReadSchema: struct<path:string,response_ms:double>
+
+(4) Filter [codegen id : 1]
+Input [2]: [path#0, response_ms#1]
+Condition : (isnotnull(path#0) AND isnotnull(response_ms#1))
+
+(5) HashAggregate
+Input [2]: [path#0, response_ms#1]
+Keys [1]: [path#0]
+Functions [5]: [partial_sum(response_ms#1), partial_count(1), partial_min(response_ms#1), partial_max(response_ms#1), partial_avg(response_ms#1)]
+Aggregate Attributes [6]: [sum#217, count#218L, min#219, max#220, sum#221, count#222L]
+Results [7]: [path#0, sum#223, count#224L, min#225, max#226, sum#227, count#228L]
+
+(6) Exchange
+Input [7]: [path#0, sum#223, count#224L, min#225, max#226, sum#227, count#228L]
+Arguments: hashpartitioning(path#0, 4), ENSURE_REQUIREMENTS, [plan_id=123]
+
+(7) HashAggregate
+Input [7]: [path#0, sum#223, count#224L, min#225, max#226, sum#227, count#228L]
+Keys [1]: [path#0]
+Functions [5]: [sum(response_ms#1), count(1), min(response_ms#1), max(response_ms#1), avg(response_ms#1)]
+Aggregate Attributes [5]: [sum(response_ms#1)#183, count(1)#182L, min(response_ms#1)#184, max(response_ms#1)#185, avg(response_ms#1)#186]
+Results [6]: [path#0, sum(response_ms#1)#183 AS total_ms#175, count(1)#182L AS request_count#176L, min(response_ms#1)#184 AS min_ms#177, max(response_ms#1)#185 AS max_ms#178, avg(response_ms#1)#186 AS avg_ms#179]
+
+(8) AdaptiveSparkPlan
+Output [6]: [path#0, total_ms#175, request_count#176L, min_ms#177, max_ms#178, avg_ms#179]
+Arguments: isFinalPlan=false
+
+
+
+Per-path statistics:
++--------+--------+-------------+------+------+------+
+|path    |total_ms|request_count|min_ms|max_ms|avg_ms|
++--------+--------+-------------+------+------+------+
+|/courses|200.0   |2            |80.0  |120.0 |100.0 |
+|/library|120.0   |2            |50.0  |70.0  |60.0  |
+|/search |120.0   |3            |10.0  |90.0  |40.0  |
++--------+--------+-------------+------+------+------+
+
+
+Global descriptive statistics (sample standard deviation):
++-------+------------------+
+|summary|response_ms       |
++-------+------------------+
+|count  |7                 |
+|mean   |62.857142857142854|
+|stddev |39.03600291794133 |
+|min    |10.0              |
+|max    |120.0             |
++-------+------------------+
+
+
+Equivalent SQL statistics:
++--------+--------+-------------+------+------+------+
+|path    |total_ms|request_count|min_ms|max_ms|avg_ms|
++--------+--------+-------------+------+------+------+
+|/courses|200.0   |2            |80.0  |120.0 |100.0 |
+|/library|120.0   |2            |50.0  |70.0  |60.0  |
+|/search |120.0   |3            |10.0  |90.0  |40.0  |
++--------+--------+-------------+------+------+------+
+
+
+Inspect the labeled jobs, stages, SQL plans, and cached rows in the UI. One group may contain several jobs. Press Enter to stop.
+
+STREAMING SAMPLE OUTPUT (TIMING-DEPENDENT)
+
+Spark version: 4.3.0
+Master: local[2]
+Spark UI while this program is running: http://localhost:4040
+
+Generated request schema:
+root
+ |-- path: string (nullable = false)
+ |-- response_ms: double (nullable = true)
+
+
+Complete output shows cumulative results, not just the current batch.
+The initial batch may be empty; observed counts depend on execution timing.
+Observing for up to 12 seconds after query startup.
+26/12/01 12:36:33 WARN ResolveWriteToStream: spark.sql.adaptive.enabled is not supported in streaming DataFrames/Datasets and will be disabled.
+26/12/01 12:36:33 WARN MicroBatchExecution: Disabling AQE since AQE is not supported in stateful workloads.
+-------------------------------------------
+Batch: 0
+-------------------------------------------
++----+-------------+--------+------+
+|path|request_count|total_ms|avg_ms|
++----+-------------+--------+------+
++----+-------------+--------+------+
+
+26/12/01 12:36:35 WARN ProcessingTimeExecutor: Current batch is falling behind. The trigger interval is 2000 milliseconds, but spent 2215 milliseconds
+-------------------------------------------
+Batch: 1
+-------------------------------------------
++--------+-------------+--------+------+
+|path    |request_count|total_ms|avg_ms|
++--------+-------------+--------+------+
+|/search |4            |58.0    |14.5  |
+|/library|3            |45.0    |15.0  |
+|/courses|3            |42.0    |14.0  |
++--------+-------------+--------+------+
+
+-------------------------------------------
+Batch: 2
+-------------------------------------------
++--------+-------------+--------+------+
+|path    |request_count|total_ms|avg_ms|
++--------+-------------+--------+------+
+|/search |7            |133.0   |19.0  |
+|/library|6            |117.0   |19.5  |
+|/courses|7            |140.0   |20.0  |
++--------+-------------+--------+------+
+
+-------------------------------------------
+Batch: 3
+-------------------------------------------
++--------+-------------+--------+------+
+|path    |request_count|total_ms|avg_ms|
++--------+-------------+--------+------+
+|/search |10           |235.0   |23.5  |
+|/library|10           |255.0   |25.5  |
+|/courses|10           |245.0   |24.5  |
++--------+-------------+--------+------+
+
+-------------------------------------------
+Batch: 4
+-------------------------------------------
++--------+-------------+--------+------+
+|path    |request_count|total_ms|avg_ms|
++--------+-------------+--------+------+
+|/search |14           |413.0   |29.5  |
+|/library|13           |390.0   |30.0  |
+|/courses|13           |377.0   |29.0  |
++--------+-------------+--------+------+
+
+-------------------------------------------
+Batch: 5
+-------------------------------------------
++--------+-------------+--------+------+
+|path    |request_count|total_ms|avg_ms|
++--------+-------------+--------+------+
+|/search |17           |578.0   |34.0  |
+|/library|16           |552.0   |34.5  |
+|/courses|17           |595.0   |35.0  |
++--------+-------------+--------+------+
+
+26/12/01 12:36:45 WARN DAGScheduler: Failed to cancel job group <streaming-query-id>. Cannot find active jobs for it.
+26/12/01 12:36:45 WARN DAGScheduler: Failed to cancel job group <streaming-query-id>. Cannot find active jobs for it.

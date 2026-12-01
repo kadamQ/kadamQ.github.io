@@ -1,0 +1,43 @@
+/* Topic navigation extends the existing lesson design. */
+.skip-link{position:fixed;left:1rem;top:-5rem;z-index:100;padding:.65rem 1rem;background:var(--panel);border:2px solid var(--accent);border-radius:6px}
+.skip-link:focus{top:1rem}
+.course-menu{border:0;padding:0;margin:0}
+.course-menu>summary{font-size:.875rem;letter-spacing:.03em;margin:0 0 .7rem}
+.course-menu[open]>summary{color:var(--text);margin-bottom:.8rem}
+.course-menu .label{font-size:.875rem;margin:1.05rem .75rem .4rem}
+.topic-page .sidebar a{font-size:.875rem;padding:.45rem .7rem}
+.topic-page .sidebar .active{color:var(--accent);border-color:var(--accent);background:var(--soft);font-weight:650}
+.breadcrumbs{display:flex;flex-wrap:wrap;gap:.45rem;font-size:.875rem;color:var(--muted);margin:0 0 1.8rem;line-height:1.5}
+.breadcrumbs a{text-decoration:none}
+.topic-hero{padding:5px 0 18px}
+.topic-hero h1{font-size:clamp(2rem,4vw,3rem)}
+.topic-page .eyebrow,.topic-page .section-index{font-size:.875rem}
+.topic-page .code-head,.topic-page .copy,.topic-page .control{font-size:.875rem}
+.page-toc{display:flex;flex-wrap:wrap;gap:.45rem .85rem;padding:1rem 0 1.2rem;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 1.6rem;line-height:1.5;font-size:.875rem}
+.page-toc strong{flex-basis:100%;font-weight:650;color:var(--muted)}
+.page-toc a{text-decoration:none}
+.topic-prerequisite{padding:1rem 1.1rem;background:var(--surface);border-left:3px solid var(--accent);font-size:.94rem;border-radius:0 6px 6px 0;margin:1.2rem 0 2rem}
+.topic-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:1.4rem 0 2rem}
+.topic-cards .tile{padding:22px;display:flex;flex-direction:column;min-width:0}
+.topic-cards .tile h3{margin:.5rem 0 .75rem}
+.topic-cards .tile p{margin:0 0 1rem;font-size:1rem;line-height:1.6}
+.topic-cards .tile span{font-size:.875rem;color:var(--accent);margin-top:auto;font-weight:650}
+.topic-cards .tile small{font-size:.875rem}
+.topic-pager{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:2.5rem 0 1rem;border-top:1px solid var(--line);padding-top:2rem}
+.topic-pager a{display:block;border:1px solid var(--line);padding:16px 18px;border-radius:9px;text-decoration:none;min-width:0}
+.topic-pager a:hover{background:var(--surface);border-color:var(--accent)}
+.topic-pager span{display:block;font-size:.875rem;color:var(--muted);margin-bottom:.35rem}
+.topic-pager strong{display:block;font-size:1rem}
+.course-home{padding-top:56px}
+.course-home .topic-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.course-home h1{max-width:900px}
+.course-home .lead{max-width:800px}
+.course-jump{display:flex;flex-wrap:wrap;gap:12px;margin:26px 0 30px}
+.course-jump a{padding:.5rem 1rem;border:1px solid var(--line);border-radius:6px;text-decoration:none;background:var(--surface)}
+.legacy-directory{margin:2rem 0}
+.legacy-directory li{margin:.55rem 0}
+@media(max-width:1000px){.course-home .topic-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.topic-page .layout{gap:28px;grid-template-columns:215px minmax(0,1fr)}}
+@media(max-width:800px){.topic-page .layout{display:block}.topic-page .sidebar{margin-bottom:20px;padding:0 0 14px}.course-menu{width:100%}.course-menu>summary{padding:.6rem .5rem;background:var(--surface);border:1px solid var(--line);border-radius:6px}.topic-page .sidebar a{display:block;border-left:2px solid transparent;border-bottom:0}.course-menu nav{max-height:55vh;overflow-y:auto;padding:.45rem 0}.course-menu .back{margin:0}.breadcrumbs{margin:0 0 1rem}.topic-page .lesson{max-width:none}.page-toc{margin-bottom:1rem}}
+@media(max-width:540px){.topic-cards,.course-home .topic-cards,.topic-pager{grid-template-columns:1fr}.course-home{padding-top:35px}.topic-cards .tile{padding:19px}.topic-page .layout{padding-left:16px;padding-right:16px}.page-toc a{flex-basis:100%}.course-jump{gap:8px}.topic-hero h1{font-size:2rem}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.page-toc,.topic-pager,.breadcrumbs,.course-jump,.skip-link{display:none}.topic-cards{display:block}.topic-cards .tile{margin-bottom:1rem}}

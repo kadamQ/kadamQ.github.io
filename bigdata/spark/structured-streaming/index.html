@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Generate events, update an aggregate over an unbounded DataFrame, observe query progress and stop it cleanly."><title>Structured Streaming | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/">Spark foundations</a><a href="/bigdata/spark/lab-guide/">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/" class="active" aria-current="page">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">Structured Streaming</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>Structured Streaming</h1><p class="lead">Generate events, update an aggregate over an unbounded DataFrame, observe query progress and stop it cleanly.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#structured-streaming">Maintain a result as new records arrive</a></nav><p class="topic-prerequisite">This example uses the <a href="/bigdata/spark/lab-guide/">existing local PySpark environment</a> and a generated source. No additional event broker is needed.</p><section class="section" id="structured-streaming">
+  <div class="section-index">STRUCTURED STREAMING</div>
+  <h2>Maintain a result as new records arrive</h2>
+  <p class="chapter-question">How does the average change when the input has no final row?</p>
+  <p>A batch DataFrame represents bounded input, such as our CSV. <strong>Structured Streaming</strong> represents an unbounded input using the DataFrame API and updates a result as new data arrives. The example uses micro-batches: each trigger processes available new records and updates the aggregate. Hadoop Streaming, by contrast, is the Hadoop interface that runs mapper and reducer programs through standard input and output; the shared word does not mean the same execution model.</p>
+  <p>Use the existing <a href="/bigdata/spark/lab-guide/">classic PySpark environment</a>. The <a href="/bigdata/spark/lab/structured_streaming.py">complete streaming script</a> generates its own input, so it needs no message broker or additional service.</p>
+  <div class="code"><div class="code-head"><span>Bash · run a short local stream</span><button class="copy" type="button" aria-label="Copy Structured Streaming lab command">Copy</button></div><pre><code>spark-submit --master 'local[2]' structured_streaming.py --seconds 20</code></pre></div>
+
+  <h3>Create synthetic requests from a rate source</h3>
+  <p>The <code>rate</code> source generates <code>timestamp</code> and <code>value</code> columns. We request five rows per second across two source partitions. The sequence number determines a page and a response time, making each individual record predictable.</p>
+  <div class="code"><div class="code-head"><span>PySpark · build the stream with an existing SparkSession</span><button class="copy" type="button" aria-label="Copy streaming source and request mapping">Copy</button></div><pre><code>from pyspark.sql import functions as F
+
+events = (
+    spark.readStream.format("rate")
+    .option("rowsPerSecond", 5)
+    .option("numPartitions", 2)
+    .load()
+)
+requests = events.select(
+    "timestamp",
+    F.when(F.col("value") % 3 == 0, "/search")
+     .when(F.col("value") % 3 == 1, "/courses")
+     .otherwise("/library").alias("path"),
+    ((F.col("value") % 100) + 10).cast("double").alias("response_ms"),
+)
+summary = requests.groupBy("path").agg(
+    F.count("*").alias("request_count"),
+    F.sum("response_ms").alias("total_ms"),
+    F.avg("response_ms").alias("avg_ms"),
+)</code></pre></div>
+  <p>The script separates these transformations into <code>synthetic_requests(events)</code> and <code>streaming_summary(requests)</code>. Here they are shown together so you can follow the columns. The grouping retains a running total and count for each page; it does not calculate an independent average for each trigger and then average those averages.</p>
+  <div class="table-wrap"><table><caption>Illustration only: aggregate after processing exactly values 0 through 5</caption><thead><tr><th>Page</th><th>Generated values</th><th>Response times</th><th>Count</th><th>Total</th><th>Average</th></tr></thead><tbody>
+    <tr><td><code>/search</code></td><td>0, 3</td><td>10, 13 ms</td><td>2</td><td>23 ms</td><td>11.5 ms</td></tr>
+    <tr><td><code>/courses</code></td><td>1, 4</td><td>11, 14 ms</td><td>2</td><td>25 ms</td><td>12.5 ms</td></tr>
+    <tr><td><code>/library</code></td><td>2, 5</td><td>12, 15 ms</td><td>2</td><td>27 ms</td><td>13.5 ms</td></tr>
+  </tbody></table></div>
+  <p>This table checks the transformation's arithmetic. It is not a prediction of the first console batch: startup, scheduling and processing time determine how many records each actual batch contains.</p>
+
+  <h3 id="streaming-lifecycle">Start, wait and stop deliberately</h3>
+  <p>Ordinary <code>show()</code> cannot display an unbounded DataFrame as a completed batch result. Use <code>writeStream</code> to choose a sink, an output mode and a trigger. The console sink displays this small aggregate in the terminal.</p>
+  <div class="code"><div class="code-head"><span>PySpark · manage the query and its temporary checkpoint</span><button class="copy" type="button" aria-label="Copy streaming query lifecycle">Copy</button></div><pre><code>from tempfile import TemporaryDirectory
+
+with TemporaryDirectory(prefix="spark-streaming-") as checkpoint_dir:
+    query = (
+        summary.writeStream
+        .format("console")
+        .outputMode("complete")
+        .option("truncate", False)
+        .option("checkpointLocation", checkpoint_dir)
+        .trigger(processingTime="2 seconds")
+        .start()
+    )
+    try:
+        query.awaitTermination(timeout=20)
+    finally:
+        query.stop()</code></pre></div>
+  <p><code>start()</code> returns a <code>StreamingQuery</code> while execution continues asynchronously. <code>awaitTermination(timeout=20)</code> waits up to 20 seconds; reaching that timeout does not itself stop the query. The <code>finally</code> block stops it before the temporary checkpoint is removed. The complete script also stops its Spark session.</p>
+  <aside class="note"><strong>What to expect in the terminal</strong><div>The first batch can be empty. Later batches show growing per-page counts and changing totals and averages. A two-second trigger is a scheduling interval, not a promise of exactly ten records per batch or 100 records in a 20-second run. If startup is slow, use <code>--seconds 40</code> to observe more completed batches. Console row order is not guaranteed.</div></aside>
+
+  <h3 id="streaming-output">Choose what each trigger writes</h3>
+  <div class="table-wrap"><table><thead><tr><th>Output mode</th><th>Rows written from the result</th><th>Meaning for this aggregate</th></tr></thead><tbody>
+    <tr><td><code>append</code></td><td>New result rows that will not subsequently change</td><td>Not supported for these continuing per-page aggregates: existing rows keep changing.</td></tr>
+    <tr><td><code>update</code></td><td>Result rows changed since the preceding trigger</td><td>Emit the page aggregates that changed, with a compatible sink.</td></tr>
+    <tr><td><code>complete</code></td><td>All rows in the current aggregate result</td><td>Emit the current per-page table; this is the console example's mode.</td></tr>
+  </tbody></table></div>
+  <p>Output mode describes <em>result rows</em>, not which input rows are read. Only supported combinations of query operations, output mode and sink can run. Complete mode prints all current page aggregates even though each micro-batch processes new input and retained state.</p>
+
+  <h3>State and recovery have a scope</h3>
+  <p>This generator has only three grouping keys, so aggregate state stays limited to three page entries as counts grow. A query with continually arriving new keys needs a different state-management design. Checkpoints track query progress and state, but this demonstration deliberately removes its checkpoint after stopping. The testing source, console output and temporary directory do not establish a production recovery guarantee.</p>
+  <details><summary>Follow-up · what if the question is “average per page in each one-minute event-time window”?</summary><p>Group by a time window and page instead of page alone. Event time comes from each record's timestamp; it can differ from the time Spark processes it. A watermark expresses how late data is handled and, for compatible operations and output modes, lets Spark retire old state. This requires an explicit late-data policy. It is a separate extension from the three-key running aggregate here.</p></details>
+  <details><summary>Check your understanding · does complete mode replay every original request?</summary><p>No. It emits the current aggregate result, at most three page rows in this example. The retained state incorporates earlier measurements; each new micro-batch updates it. The displayed table is a result snapshot, not a replay of the input stream.</p></details>
+  <p class="source-note">Apache Spark 4.3.0 references: <a href="https://spark.apache.org/docs/4.3.0/streaming/getting-started.html">Structured Streaming's model</a>, <a href="https://spark.apache.org/docs/4.3.0/streaming/apis-on-dataframes-and-datasets.html">sources, operations and checkpoints</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.ss/api/pyspark.sql.streaming.DataStreamWriter.outputMode.html">output modes</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.ss/api/pyspark.sql.streaming.DataStreamWriter.start.html">starting a query</a> and <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.ss/api/pyspark.sql.streaming.StreamingQuery.awaitTermination.html">waiting with a timeout</a>. The six-record table is an arithmetic illustration of the supplied generator.</p>
+</section>
+<section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/spark/comparison/"><span>Previous topic</span><strong>Comparison &amp; RDD practice</strong></a><a href="/bigdata/"><span>Continue exploring</span><strong>Return to the course overview</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>

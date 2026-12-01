@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Prepare the pinned local runtime, run the downloadable examples and check their hand-calculated answers."><title>Run the PySpark examples | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/">Spark foundations</a><a href="/bigdata/spark/lab-guide/" class="active" aria-current="page">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">PySpark environment &amp; lab</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>Run the PySpark examples</h1><p class="lead">Prepare the pinned local runtime, run the downloadable examples and check their hand-calculated answers.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#pyspark-lab">A complete local PySpark lab</a></nav><section class="section" id="pyspark-lab">
+  <div class="section-index">Spark · PySpark environment &amp; lab</div>
+  <h2>A complete local PySpark lab</h2>
+  <p class="chapter-question">Can you connect the source data, the plan, the running tasks and the final answer?</p>
+  <p>The downloadable lab runs the response-time calculation with DataFrames, Spark SQL and an optional RDD implementation. It also includes the WordCount comparison. These are real Spark computations on your computer. The diagrams and the <a href="/bigdata/spark/performance/#performance">cache model</a> illustrate their behavior; the browser itself does not run Spark.</p>
+  <div class="note"><strong>Runtime for this exercise</strong><div><b>PySpark 4.3.0 · Python 3.11 or newer · JDK 17 or 21.</b> Keep the JDK 17 configuration from the Hadoop chapter. Windows users work inside the Ubuntu terminal in WSL2. The local lab does not need running Hadoop or Hive services. Its commands assume Bash and a fresh Python virtual environment.</div></div>
+  <div class="spark-downloads">
+    <a href="/bigdata/spark/lab/spark-lab.zip" download><strong>Download the complete Spark lab</strong><br>Program, data, requirements, instructions and tests</a>
+    <a href="/bigdata/spark/lab/spark_lab.py" download><strong>Download spark_lab.py</strong><br>DataFrame, SQL, RDD and WordCount examples</a>
+    <a href="/bigdata/spark/lab/requests.csv" download><strong>Download requests.csv</strong><br>The same eight requests used throughout</a>
+    <a href="/bigdata/spark/lab/README.md"><strong>Read the detailed lab guide</strong><br>Setup, expected results and troubleshooting</a>
+  </div>
+  <h3>1. Prepare the local environment</h3>
+  <p>Extract the ZIP and open its <code>spark-lab</code> directory in the WSL2/Linux terminal. The directory must contain <code>spark_lab.py</code> and <code>requirements.txt</code>. Check your interpreters before installing anything:</p>
+  <div class="code"><div class="code-head"><span>Bash · inside the extracted spark-lab directory</span><button type="button" class="copy" aria-label="Copy Spark environment setup">Copy</button></div><pre><code>python3 --version
+java -version
+
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -c 'import pyspark; print(pyspark.__version__)'</code></pre></div>
+  <p>The final line should print <code>4.3.0</code>. The pinned package downloads several hundred megabytes, including the Spark runtime. Python 3.10 is too old for this release. On Ubuntu 24.04, <code>python3</code> is a suitable version; if Python's virtual-environment support or Java is missing, use the package instructions in the lab guide.</p>
+  <h3>2. Run the program</h3>
+  <div class="code"><div class="code-head"><span>Bash · local Spark with two task threads</span><button type="button" class="copy" aria-label="Copy Spark lab run command">Copy</button></div><pre><code>PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  spark-submit --master 'local[2]' spark_lab.py --rdd --wordcount</code></pre></div>
+  <p><code>spark-submit</code> starts a Spark application. <code>--master</code> selects its execution environment. <code>PYSPARK_PYTHON</code> selects the Python interpreter used for Python worker code. The optional switches run the RDD average and WordCount as well as the main DataFrame/SQL exercise.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">What the executable lab does</h3>
+    <div class="edu-grid"><div class="edu-card"><strong>Read and validate the shape</strong><p>Use an explicit schema for the CSV.</p><p>Count 8 rows, exclude the missing measurement, retain 7.</p></div><div class="edu-card"><strong>Reuse the cleaned data</strong><p>Request a cache, then materialise it with an action.</p><p>Run DataFrame, SQL and optional RDD calculations.</p></div></div>
+    <div class="edu-down" aria-hidden="true">↓</div>
+    <div class="edu-card"><strong>Inspect, compare, release</strong><p>Print the plan and results, optionally keep the UI open, then unpersist the cache and stop Spark.</p></div>
+    <figcaption>The script requests four SQL shuffle partitions for the small teaching example. Adaptive Query Execution remains enabled, so the final execution may use fewer partitions.</figcaption>
+  </figure>
+  <h3>3. Check the result before discussing performance</h3>
+  <p>The program must report <code>Input rows: 8</code> and <code>Valid rows: 7</code>. Its DataFrame and SQL results must agree with this table. The <code>request_count</code> column counts only records that passed the filter.</p>
+  <div class="table-wrap"><table><thead><tr><th>path</th><th>total_ms</th><th>request_count</th><th>avg_ms</th><th>avg_from_parts</th></tr></thead><tbody><tr><td>/courses</td><td>200</td><td>2</td><td>100</td><td>100</td></tr><tr><td>/library</td><td>120</td><td>2</td><td>60</td><td>60</td></tr><tr><td>/search</td><td>120</td><td>3</td><td>40</td><td>40</td></tr></tbody></table></div>
+  <p>The RDD version should produce the same three averages. WordCount should produce <code>data: 1</code>, <code>hadoop: 2</code>, <code>spark: 2</code>. Sorting is used for a stable display; distributed results do not otherwise promise the order shown here.</p>
+  <details><summary>Run the automated checks</summary><p>The included checks execute Spark operations against independent expected results, including the unequal-partition average that defeats “average of averages.”</p><div class="code"><div class="code-head"><span>Bash · same active virtual environment</span><button type="button" class="copy" aria-label="Copy integration test command">Copy</button></div><pre><code>PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  python -m unittest -v test_spark_lab</code></pre></div></details>
+  <h3>4. Inspect the running application</h3>
+  <div class="code"><div class="code-head"><span>Bash · pause before the application stops</span><button type="button" class="copy" aria-label="Copy Spark UI inspection command">Copy</button></div><pre><code>PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  spark-submit --master 'local[2]' spark_lab.py --rdd --wordcount --pause</code></pre></div>
+  <p>Open the UI address printed by the program, usually <a href="http://localhost:4040">http://localhost:4040</a>. The <code>--pause</code> option waits for Enter in the terminal so that the application and its UI remain available while you inspect them.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Read the UI as evidence of the system</h3>
+    <div class="edu-grid"><div class="edu-card"><strong>SQL</strong><p>Find scans, aggregations and exchanges in the query plan.</p></div><div class="edu-card"><strong>Jobs and Stages</strong><p>Connect result requests to task groups and shuffle boundaries.</p></div><div class="edu-card"><strong>Storage</strong><p>Check which cached partitions actually exist and their sizes.</p></div><div class="edu-card"><strong>Executors</strong><p>Inspect execution capacity and task statistics. Local mode is still one computer.</p></div></div>
+    <figcaption>Repeated actions and ordered displays create more work than a single conceptual graph. Use the actual UI instead of expecting a fixed job count from the lesson figures.</figcaption>
+  </figure>
+  <h3>5. Change one thing and predict the result</h3>
+  <ol>
+    <li>Add <code>/search,80</code> to a copy of the input. Predict the new valid-row count and search average before using <code>--csv</code> to read that file.</li>
+    <li>Compare the result before and after removing the cache request. The answer should remain the same; which upstream work can be repeated?</li>
+    <li>Inspect the plan with and without <code>orderBy("path")</code>. Which step exists for presentation order rather than the grouped calculation?</li>
+    <li>Explain why changing <code>local[2]</code> to <code>local[1]</code> changes available concurrency but must not change the answer.</li>
+  </ol>
+  <details><summary>Expected answer for the added request</summary><p>The copied input has 9 records and 8 valid measurements. Search has total <code>200</code> and count <code>4</code>, so its average becomes <code>50 ms</code>. The other averages are unchanged. The included tests target the original fixture, so keep that file for the tests.</p></details>
+  <details><summary>If Spark cannot bind the driver address locally</summary><p>A VPN, container or hostname configuration may advertise an address that the computer cannot use. For this <strong>local-only</strong> exercise, retry with loopback binding:</p><div class="code"><div class="code-head"><span>Bash · local-only workaround</span><button type="button" class="copy" aria-label="Copy local Spark networking workaround">Copy</button></div><pre><code>SPARK_LOCAL_IP=127.0.0.1 PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  spark-submit --master 'local[2]' spark_lab.py --rdd --wordcount</code></pre></div><p>Do not use loopback as the driver's advertised address for remote workers. If the wrong Spark version starts, check the active virtual environment and an inherited <code>SPARK_HOME</code>; see the guide for details.</p></details>
+  <details><summary>What must change before this can run on YARN?</summary><p>A configured YARN deployment needs a Spark distribution with YARN support; reachable driver and storage; cluster configuration in <code>HADOOP_CONF_DIR</code> or <code>YARN_CONF_DIR</code>; available CPU/memory; and compatible Java and Python runtimes on driver and workers. A local virtual environment is not automatically installed on every worker, and the Python minor versions must match.</p><p>Upload input to a shared location such as HDFS and pass that URI through <code>--csv</code>. A laptop-local path is not a shared cluster path. Hadoop 3.5.0 and Spark 4.3.0 support JDK 17, but that shared requirement alone does not configure a working cluster. Follow the <a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">YARN deployment guide</a> for that separate extension.</p></details>
+  <p class="source-note">Setup and inspection: <a href="https://spark.apache.org/docs/4.3.0/">Spark runtime requirements</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV options</a>, and <a href="https://spark.apache.org/docs/4.3.0/monitoring.html">monitoring and the application UI</a>.</p>
+</section>
+
+<section class="section" id="lab-extensions"><h2>Continue with analysis and streaming</h2><p>The same download includes two further runnable examples. Keep using the active environment and open the linked topic for expected outputs and explanation tasks.</p><div class="table-wrap"><table><thead><tr><th>Program</th><th>What to inspect</th></tr></thead><tbody><tr><td><a href="/bigdata/spark/lab/dataframe_analysis.py">dataframe_analysis.py</a></td><td><a href="/bigdata/spark/data-analysis/">DataFrame analysis and Spark SQL</a>: schema, derived columns, filtering, grouped statistics and an equivalent SQL result. Use <code>--pause</code> for the <a href="/bigdata/spark/performance/#spark-ui">UI observation exercise</a>.</td></tr><tr><td><a href="/bigdata/spark/lab/structured_streaming.py">structured_streaming.py</a></td><td><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a>: generated events, running aggregates, query progress and cleanup.</td></tr></tbody></table></div><p>Run the complete checks from the extracted lab directory with <code>python -m unittest discover -v</code>.</p></section><section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/spark/foundations/"><span>Previous topic</span><strong>Spark foundations</strong></a><a href="/bigdata/spark/data-analysis/"><span>Next topic</span><strong>DataFrames &amp; Spark SQL</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>

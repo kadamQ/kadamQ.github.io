@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Use the same input and output semantics to compare programming models, then check the full system connection."><title>MapReduce and Spark compared | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/">Spark foundations</a><a href="/bigdata/spark/lab-guide/">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/" class="active" aria-current="page">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">Comparison &amp; RDD practice</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>MapReduce and Spark compared</h1><p class="lead">Use the same input and output semantics to compare programming models, then check the full system connection.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#comparison">The same question, different programming models</a><a href="#check-understanding">Check the connections</a></nav><section class="section" id="comparison">
+  <div class="section-index">Spark · Comparison &amp; RDD practice</div>
+  <h2>The same question, different programming models</h2>
+  <p class="chapter-question">What have we gained, and which distributed-system costs remain?</p>
+  <p>Recall the Hadoop <a href="/bigdata/hadoop/mapreduce/#aggregation">average-response-time exercise</a>. A mapper produced a path and a <code>(sum, count)</code> pair. A combiner could merge local partials, shuffle brought a path's partials together, and a reducer divided the final sum by the final count. Spark can calculate the same answer with a DataFrame aggregation or with explicit RDD operations.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Three expressions of the same calculation</h3>
+    <div class="edu-stack">
+      <div class="edu-card"><strong>Hadoop MapReduce</strong><p>Implement mapper and reducer logic; configure the job and intermediate key/value types.</p><p><code>path → (value, 1) → merge sums/counts → divide</code></p></div>
+      <div class="edu-card"><strong>Spark RDD</strong><p>Compose functions over distributed elements; preserve the same weighted aggregation.</p><p><code>map → reduceByKey → mapValues</code></p></div>
+      <div class="edu-card"><strong>Spark DataFrame / SQL</strong><p>Express a grouped aggregate; let Spark plan the supported relational operations.</p><p><code>groupBy("path").agg(avg("response_ms"))</code></p></div>
+    </div>
+    <figcaption>All three must use the same input and missing-data policy. Less application code does not remove the need to read records, exchange partial results and handle failures.</figcaption>
+  </figure>
+  <h3>Revisit WordCount</h3>
+  <p>The previous Java application counted five tokens in two lines. This optional RDD example makes the connection visible: <code>flatMap</code> emits multiple words from a line, <code>map</code> attaches a count of one, and <code>reduceByKey</code> adds counts for matching words. It can combine local values before shuffling them.</p>
+  <div class="code"><div class="code-head"><span>PySpark · SparkSession already created as spark</span><button type="button" class="copy" aria-label="Copy PySpark WordCount">Copy</button></div><pre><code>counts = (
+    spark.sparkContext.textFile("words.txt")
+    .flatMap(lambda line: line.split())
+    .map(lambda word: (word, 1))
+    .reduceByKey(lambda a, b: a + b)
+)
+
+# Only three distinct words in this teaching file.
+print(sorted(counts.collect()))</code></pre></div>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Same input, same result</h3>
+    <div class="edu-grid"><div class="edu-card"><strong>Input text</strong><p><code>hadoop spark hadoop</code></p><p><code>spark data</code></p></div><div class="edu-card"><strong>Expected word counts</strong><p><code>data: 1</code></p><p><code>hadoop: 2</code></p><p><code>spark: 2</code></p></div></div>
+    <figcaption>Both the Hadoop and Spark versions answer this question. Starting a runtime dominates such a tiny example, so its elapsed time is not a useful performance comparison.</figcaption>
+  </figure>
+  <div class="table-wrap"><table><thead><tr><th>Concern</th><th>Hadoop MapReduce</th><th>Spark</th></tr></thead><tbody>
+    <tr><td>Program structure</td><td>Map and reduce tasks grouped into jobs</td><td>Operations composed into execution plans and stages</td></tr>
+    <tr><td>Multi-step analysis</td><td>Often a sequence of jobs with materialised intermediate files</td><td>Can pipeline suitable operations and reuse application processes</td></tr>
+    <tr><td>Repeated use of data</td><td>Separate jobs commonly read stored output again</td><td>Can explicitly cache intermediate datasets within an application</td></tr>
+    <tr><td>Grouped computation</td><td>Shuffle groups values by key; an optional combiner can reduce traffic</td><td>Shuffle still exists; partial aggregation can reduce traffic</td></tr>
+    <tr><td>Storage</td><td>Commonly HDFS input/output</td><td>HDFS, supported object stores and other data sources; local files for our lab</td></tr>
+    <tr><td>Recovery</td><td>Retry failed tasks; stored inputs remain available through storage mechanisms</td><td>Retry tasks and recompute lost partitions or shuffle output when possible</td></tr>
+    <tr><td>Typical learning value</td><td>Exposes key/value processing and distributed job mechanics</td><td>Connects those mechanics to higher-level analytical programming</td></tr>
+  </tbody></table></div>
+  <p><strong>Choose based on the workload.</strong> DataFrames are a useful starting point for the tabular analysis here. SQL is natural when the task is a relational query. RDDs remain useful for understanding lower-level distributed operations and for cases that need that control. A small input that fits comfortably on one computer may be simpler to process with ordinary Python or a local database.</p>
+  <p>Performance depends on the plan, input format, data volume, skew, shuffles, memory, storage and hardware. Reusing an expensive intermediate result can help; caching a dataset used once can waste resources. Claims such as “Spark is always faster” or “Spark never uses disk” hide the decisions you need to understand.</p>
+  <p class="source-note">Compare the <a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce execution model</a> with <a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">Spark RDD operations</a> and <a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL performance considerations</a>.</p>
+  </section>
+
+<section class="section" id="check-understanding">
+  <div class="section-index">Spark · Comparison &amp; RDD practice</div>
+  <h2>Check the connections</h2>
+  <p>For each question, identify the responsible component, the data it needs and the next step it enables. Being able to place a term in the system is more useful than remembering its definition alone.</p>
+  <details><summary>Does replacing MapReduce with Spark mean replacing HDFS?</summary><p>No. HDFS can remain the durable storage layer. Spark changes the computation engine, and it can run on the same YARN cluster when the environment is configured appropriately.</p></details>
+  <details><summary>Does the Hive Metastore contain the response-time CSV rows?</summary><p>No. It holds table metadata such as schema, format and location. The example's records reside in HDFS files. The NameNode manages a different kind of metadata: the filesystem namespace and block mapping.</p></details>
+  <details><summary>Are Hive SQL and Spark SQL two names for the same execution path?</summary><p>No. Hive-on-Tez compiles a Hive query into Tez work. Spark SQL uses Spark's query planning and execution. They may share compatible table metadata and storage, but that does not make one execute through the other.</p></details>
+  <details><summary>There are 20 partitions and two executor processes. How many machines and tasks are there?</summary><p>The number of machines is not determined by that information. For a stage processing all 20 partitions, there are normally 20 tasks; executors can process them in waves, with concurrency limited by available task resources. Retries can add task attempts.</p></details>
+  <details><summary>Why does grouping by page require more coordination than filtering out missing times?</summary><p>The filter can test each input row independently. Grouping must combine all contributions for a key, including contributions that started in other partitions, so it commonly introduces a shuffle.</p></details>
+  <details><summary>What has happened immediately after clean.cache()?</summary><p>Persistence has been requested. The call alone has not necessarily computed and stored any partition. An action evaluates the required data; <code>count()</code> over the cleaned DataFrame evaluates all its partitions.</p></details>
+  <details><summary>Why is an average of local averages unsafe?</summary><p>Local groups may contain different numbers of observations. Merge sums and counts, then divide. The search partials <code>(30, 2)</code> and <code>(90, 1)</code> give <code>120 / 3 = 40</code>; averaging 15 and 90 would give 52.5.</p></details>
+  <details><summary>Does using a DAG or cache guarantee better performance?</summary><p>No. The plan and reuse pattern matter, and computation still pays for scheduling, reading, serialization, shuffles and memory pressure. Check correctness first; use the actual plan and execution metrics to explain performance.</p></details>
+  <h3>Compact vocabulary map</h3>
+  <div class="table-wrap"><table><thead><tr><th>Term</th><th>Where it belongs</th><th>One useful distinction</th></tr></thead><tbody>
+    <tr><td>DAG</td><td>Computation dependencies</td><td>A graph node is not necessarily a machine or a single task.</td></tr>
+    <tr><td>Hive / HiveServer2</td><td>SQL system / query service</td><td>A query service is separate from the files holding table data.</td></tr>
+    <tr><td>Tez</td><td>Execution engine</td><td>Runs DAGs; YARN allocates its resources.</td></tr>
+    <tr><td>Metastore / schema</td><td>Table metadata / its column names and types</td><td>Describes the data rather than storing the data records.</td></tr>
+    <tr><td>Driver / executor</td><td>Spark application processes</td><td>Coordinates work / executes tasks and retains intermediate data.</td></tr>
+    <tr><td>Partition</td><td>A portion of a distributed dataset</td><td>Separate from a physical machine and an HDFS storage block.</td></tr>
+    <tr><td>Stage / task</td><td>Scheduled computation</td><td>A dependency group of tasks / work on one partition in that stage.</td></tr>
+    <tr><td>Transformation / action</td><td>Programming model</td><td>Describe derived data / request a computed result or effect.</td></tr>
+    <tr><td>Shuffle / skew</td><td>Data redistribution / imbalance</td><td>Moving related data together can produce uneven task sizes.</td></tr>
+    <tr><td>Cache / lineage</td><td>Intermediate reuse / dependencies for recomputation</td><td>Neither is a substitute for preserving the original durable input.</td></tr>
+  </tbody></table></div>
+  <div class="lesson-end"><h3>Explain the whole journey</h3><p>Start with a CSV in HDFS. Describe how a Hive query reaches Tez tasks, then describe how the same calculation reaches Spark executors. Name the resource manager, the metadata service and the point where data must be redistributed. Finally, explain how the local lab reduces that system to one computer.</p><a class="btn" href="/bigdata/hadoop/">Revisit the Hadoop foundations</a></div>
+</section>
+<section class="section" id="rdd-practice"><h2>A small RDD prediction exercise</h2><p>Use the supplied <code>words.txt</code> file and the same tokenisation as WordCount. Predict the result of each action before running it.</p><div class="code"><div class="code-head"><span>PySpark · RDD transformations and actions</span><button class="copy" type="button">Copy</button></div><pre><code>words = spark.sparkContext.textFile("words.txt").flatMap(lambda line: line.split())
+selected = words.filter(lambda word: len(word) &gt; 4)
+
+print(selected.count())
+print(sorted(selected.distinct().collect()))
+print(selected.take(2))</code></pre></div><details><summary>Check the result and explain the work</summary><p><code>count()</code> returns <code>4</code>: two occurrences each of <code>hadoop</code> and <code>spark</code>. The sorted distinct result is <code>['hadoop', 'spark']</code>. <code>take(2)</code> returns at most two encountered elements; it is not a request for the alphabetically first two. <code>flatMap</code>, <code>filter</code> and <code>distinct</code> describe transformations; <code>count</code>, <code>collect</code> and <code>take</code> request results. <code>distinct</code> can require a shuffle, while a per-record filter is narrow. Repeated actions can repeat upstream work unless it is retained.</p></details><p>These collected results are tiny. Keep large results distributed instead of bringing all records into the driver. See the <a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD programming guide</a>.</p></section><section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/spark/performance/"><span>Previous topic</span><strong>Caching &amp; execution evidence</strong></a><a href="/bigdata/spark/structured-streaming/"><span>Next topic</span><strong>Structured Streaming</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>

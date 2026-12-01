@@ -89,6 +89,63 @@ The optional word-count result is `data: 1`, `hadoop: 2`, `spark: 2`. The Spark 
 
 DataFrame `cache()` defaults to `MEMORY_AND_DISK_DESER`; RDD `cache()` defaults to `MEMORY_ONLY`. The first allows cached partitions on local disk when they cannot stay in memory. Shuffle writes and execution spills are separate reasons for disk I/O. Spark does not keep every dataset entirely in RAM. See the [DataFrame API](https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/dataframe.html), [RDD persistence guide](https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html#rdd-persistence), and [SQL tuning guide](https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html).
 
+## Extend the CSV analysis
+
+`dataframe_analysis.py` reuses `read_requests` and `clean_requests` from the base lab. It adds projection, a derived seconds column, a threshold filter, per-path minimum/maximum, global descriptive statistics, and an equivalent temporary-view SQL query:
+
+```bash
+PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  spark-submit --master 'local[2]' dataframe_analysis.py --pause
+```
+
+Omit `--pause` for an unattended run. It reads Enter from the controlling terminal (`/dev/tty`) because `spark-submit` does not forward standard input to its Python child; use an interactive Linux, macOS, or WSL terminal. The explicit schema remains `path STRING, response_ms DOUBLE`; the eight input rows become seven rows after excluding null paths or durations. This cleaning rule addresses missing values only. It is not a general validator for arbitrary response logs; unlike the stricter whole-millisecond Hadoop parsing exercise, it does not reject every other invalid value.
+
+`select` keeps the request fields; `withColumn` derives `response_seconds = response_ms / 1000`. The exercise defines a slow request as `response_ms >= 80`: the filter returns `/courses` at 80 and 120 ms and `/search` at 90 ms. This threshold is a teaching choice.
+
+Both the grouped DataFrame result and SQL result contain:
+
+| path | total_ms | request_count | min_ms | max_ms | avg_ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| /courses | 200.0 | 2 | 80.0 | 120.0 | 100.0 |
+| /library | 120.0 | 2 | 50.0 | 70.0 | 60.0 |
+| /search | 120.0 | 3 | 10.0 | 90.0 | 40.0 |
+
+Across all seven observations, the total is **440 ms** and the mean is **440/7 ≈ 62.857143 ms**. `select("response_ms").summary("count", "mean", "stddev", "min", "max")` reports count 7, that mean, sample standard deviation approximately 39.036003 ms, minimum 10 ms, and maximum 120 ms. The global mean is weighted by requests; averaging the three path means would instead give 66.666667 ms. The [summary API](https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.summary.html) is intended for exploratory statistics.
+
+### Observe the execution in the Spark UI
+
+While the program waits at `--pause`, open its printed UI address. Find these job groups in **Jobs**; open their details and follow the linked stages and SQL executions:
+
+| Job group | What the program asks Spark to execute |
+| --- | --- |
+| `analysis-input` | Count input rows and materialize the cleaned cache. |
+| `analysis-projection` | Display selected fields and the converted seconds column. |
+| `analysis-slow` | Display the three requests meeting the threshold. |
+| `analysis-grouped` | Display per-path aggregates after printing their physical plan. |
+| `analysis-summary` | Display statistics over all observed response times. |
+| `analysis-sql` | Display the same grouped statistics through `analysis_requests`, a temporary view. |
+
+Record one observation that supports each statement: the cleaned rows were reused (**Storage** and a cached scan in **SQL**); grouping redistributed data (`Exchange` and shuffle metrics); stages ran tasks over partitions (**Stages**). A job group can contain several jobs. Sorting the displayed rows adds work, and Adaptive Query Execution can change task counts. Report the counts you observe rather than expecting one fixed diagram. Compare the projection/filter plan with the grouped plan. `explain` inspects a plan; `show` and `count` request results. Press Enter to release the cache and stop Spark. See Apache's [monitoring guide](https://spark.apache.org/docs/4.3.0/monitoring.html).
+
+## Generated events with Structured Streaming
+
+Run the independent streaming example in the same environment:
+
+```bash
+PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  spark-submit --master 'local[2]' structured_streaming.py --seconds 20
+```
+
+The built-in `rate` source requests five events per second in two source partitions. Each event supplies a timestamp and increasing `value`. The example derives `/search`, `/courses`, or `/library` from `value % 3` and a synthetic duration from `(value % 100) + 10`. No network service or external event producer is needed.
+
+The query groups by path and maintains `request_count`, `total_ms`, and `avg_ms` over all events processed so far. The console sink uses **complete** output mode and a two-second processing-time trigger. Each printed table is the full current aggregate, so do not sum successive tables. The groups represent lifetime totals, not two-second event-time windows. This fixture has only three possible keys; grouping an unrestricted key space would need a separate discussion of state growth.
+
+The first batch may be empty. Startup, scheduling, and batch duration affect how many rows are observed before shutdown, so there is no fixed final count or batch count. `--seconds` controls the wait after query startup; process startup and cleanup take additional time. Increase the positive integer duration to inspect the live **Structured Streaming** UI tab. A trigger interval is a scheduling target, not a guarantee that every batch finishes within two seconds.
+
+Each invocation creates its own temporary checkpoint. The `finally` blocks stop the query before deleting that directory, then stop Spark. Consequently each invocation begins a fresh demonstration; the example does not test restart recovery or production delivery guarantees. The console sink, and the memory sink used by the tests, are small-data debugging tools that collect output at the driver. They do not establish end-to-end exactly-once delivery. See Apache's [Structured Streaming guide](https://spark.apache.org/docs/4.3.0/streaming/apis-on-dataframes-and-datasets.html) for source options, output modes, sinks, triggers, and checkpoint recovery requirements.
+
+**[Hadoop Streaming](https://hadoop.apache.org/docs/r3.5.0/hadoop-streaming/HadoopStreaming.html) is different:** it launches mapper/reducer executables for a MapReduce job using standard input and standard output. It does not by itself turn that job into an indefinitely running event query. This example uses Spark **Structured Streaming**, its DataFrame API, and state across micro-batches.
+
 ## Check the results automatically
 
 With the same virtual environment active:
@@ -99,6 +156,15 @@ PYSPARK_PYTHON="$PWD/.venv/bin/python" \
 ```
 
 The five integration checks execute real Spark work. They verify the eight-to-seven row filter, the three independently calculated totals/counts/averages, the SQL result, unequal-partition weighted aggregation, and the word count. There are no mocked Spark operations.
+
+Run the base checks and all extensions together:
+
+```bash
+PYSPARK_PYTHON="$PWD/.venv/bin/python" \
+  python -m unittest discover -v
+```
+
+The seven additional checks verify unit conversion, the inclusive 80 ms threshold, grouped statistics, equivalent SQL, global statistics, missing path/duration handling, and state across two streaming batches. The streaming check atomically places known JSON files into a temporary input directory and calls `processAllAvailable()` before checking a memory table. Its expected values are independent of wall-clock timing. It does not call `processAllAvailable()` on the endless rate source. The observed verification results and CLI output are recorded in `extension-verified-run.txt`.
 
 ## Local troubleshooting
 
@@ -124,11 +190,15 @@ Hadoop 3.5.0 and Spark 4.3.0 both support JDK 17. The local virtual environment 
 ## Files
 
 - `spark_lab.py`: executable teaching example; optional `--rdd`, `--wordcount`, and `--pause` flags.
+- `dataframe_analysis.py`: projection, filter, grouped/global statistics, SQL, and labeled UI jobs; optional `--csv` and `--pause` flags.
+- `structured_streaming.py`: generated-event Structured Streaming demonstration; optional positive `--seconds` duration (default 20).
 - `requests.csv`: eight input rows, including one missing duration.
 - `expected-summary.csv`: the three hand-calculated result rows for comparison.
 - `words.txt`: five-word input shared with the Hadoop word-count exercise.
 - `requirements.txt`: pinned PySpark version.
 - `test_spark_lab.py`: five integration checks.
+- `test_spark_extensions.py`: seven integration checks, including deterministic streaming state across batches.
 - `verified-run.txt`: captured successful program output from the stated verification environment, with the computer-specific CSV path abbreviated as `<lab-directory>`.
+- `extension-verified-run.txt`: extension checks, analysis output, UI observations, and a timing-dependent streaming sample from the same runtime baseline.
 
 Runtime and execution details are evidence for this lab, not a cluster capacity or performance test.

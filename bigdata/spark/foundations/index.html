@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Connect driver, executors, partitions and tasks. Compare RDDs with DataFrames and follow lazy execution."><title>How Apache Spark works | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/" class="active" aria-current="page">Spark foundations</a><a href="/bigdata/spark/lab-guide/">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">Spark foundations</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>How Apache Spark works</h1><p class="lead">Connect driver, executors, partitions and tasks. Compare RDDs with DataFrames and follow lazy execution.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#spark-architecture">From your program to work on machines</a><a href="#data-models">RDDs and DataFrames: expressing distributed work</a><a href="#lazy-execution">From transformations to running tasks</a></nav><p class="topic-prerequisite">Read the <a href="/bigdata/dag-hive-tez/#dags">DAG explanation</a> for the shared execution model. To try the examples, use the <a href="/bigdata/spark/lab-guide/">PySpark environment guide</a>.</p><section class="section" id="spark-architecture">
+  <div class="section-index">Spark · Spark foundations</div>
+  <h2>From your program to work on machines</h2>
+  <p class="chapter-question">Who runs a PySpark program, and where does each part of the work happen?</p>
+  <p><strong>Apache Spark</strong> is a distributed data-processing engine. A <strong>Spark application</strong> consists of a coordinating <strong>driver</strong> and, in a cluster deployment, <strong>executor</strong> processes that perform the distributed work. The driver creates plans, schedules tasks and tracks their progress. Executors run tasks and can retain data between operations.</p>
+  <p><strong>PySpark</strong> is Spark’s Python API. A <code>SparkSession</code> is the usual entry point for DataFrames and SQL. Standard DataFrame expressions such as <code>avg()</code> describe operations that Spark’s engine executes; they do not mean that every row is sent to your Python driver. Python RDD functions and Python user-defined functions can also involve Python worker processes beside the executor JVMs.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">One Spark application on a YARN cluster</h3>
+    <div class="edu-card spark-resource"><strong>YARN ResourceManager</strong><p>Allocates containers: CPU and memory for the application’s processes</p></div>
+    <div class="edu-down" aria-hidden="true">↓</div>
+    <div class="edu-scope">
+      <span class="edu-stage">Inside the cluster · cluster deploy mode</span>
+      <div class="edu-card spark-compute"><strong>ApplicationMaster with the Spark driver</strong><p>Plans the work, requests executors and schedules Spark tasks</p></div>
+      <div class="spark-connector">Task assignments and progress reports</div>
+      <div class="edu-grid">
+        <div class="edu-scope"><span class="edu-stage">Worker machine A</span><div class="edu-stack"><div class="edu-card spark-resource"><strong>NodeManager</strong><p>Manages YARN containers on this machine</p></div><div class="edu-card spark-compute"><strong>Spark executor A</strong><p>Runs tasks; holds cached partitions and shuffle files</p></div><div class="edu-card spark-storage"><strong>HDFS DataNode A</strong><p>Stores durable HDFS block replicas</p></div></div></div>
+        <div class="edu-scope"><span class="edu-stage">Worker machine B</span><div class="edu-stack"><div class="edu-card spark-resource"><strong>NodeManager</strong><p>Manages YARN containers on this machine</p></div><div class="edu-card spark-compute"><strong>Spark executor B</strong><p>Runs tasks; holds cached partitions and shuffle files</p></div><div class="edu-card spark-storage"><strong>HDFS DataNode B</strong><p>Stores durable HDFS block replicas</p></div></div></div>
+      </div>
+      <div class="spark-connector">Data: executors read HDFS and exchange shuffle data across the network</div>
+    </div>
+    <figcaption>This example co-locates compute and HDFS on the same workers. It does not require one executor per machine, and an executor may read a remote DataNode. The HDFS NameNode, additional workers and networking details are omitted to keep the process roles visible.</figcaption>
+  </figure>
+  <h3>Local execution and cluster execution</h3>
+  <p>The exercise uses <strong>local mode</strong>: Spark runs on your own computer. <code>local[2]</code> allows two task threads; it does not create two machines or two remote executors. You still work with partitions, plans and tasks, so you can learn the execution model before administering a cluster.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">The same API, two deployment sizes</h3>
+    <div class="edu-grid">
+      <div class="edu-scope"><span class="edu-stage">Our local lab</span><div class="edu-card"><strong>Your WSL2 / Linux computer</strong><p>Python program + local Spark runtime</p><p><code>--master local[2]</code></p><p>Reads the local CSV file</p></div><p class="muted spark-small">No running HDFS, YARN or Hive service is needed.</p></div>
+      <div class="edu-scope"><span class="edu-stage">A configured cluster</span><div class="edu-card"><strong>Driver + executor processes</strong><p>Allocated across worker machines</p><p><code>--master yarn</code></p><p>Read shared HDFS input</p></div><p class="muted spark-small">Needs cluster configuration, accessible data and compatible runtimes.</p></div>
+    </div>
+    <figcaption>Local mode is a learning environment, not evidence that the program has been tested on a multi-machine cluster.</figcaption>
+  </figure>
+  <p><strong>Deploy mode</strong> specifies the driver’s location when using a cluster. In <strong>client mode</strong>, it stays with the submitting process; workers must be able to reach it. In <strong>cluster mode</strong>, the cluster launches it. On YARN, cluster mode places it in the application’s ApplicationMaster. The alternatives Spark standalone and Kubernetes provide different resource-management environments; they do not change the meaning of your average calculation.</p>
+  <h3>Application, job, stage and task</h3>
+  <div class="table-wrap"><table><thead><tr><th>Term</th><th>What it means</th><th>In the response-time example</th></tr></thead><tbody>
+    <tr><td>Application</td><td>The running Spark program, including its driver and executors</td><td>One execution of the lab script</td></tr>
+    <tr><td>Job</td><td>A scheduled parallel computation triggered by a request for a result</td><td>Work needed for an action such as <code>count()</code> or displaying a result</td></tr>
+    <tr><td>Stage</td><td>A set of tasks that can run without waiting for another shuffle within that stage</td><td>Read/filter/partial aggregation; then final aggregation after a shuffle</td></tr>
+    <tr><td>Task</td><td>Work on one partition for one stage, executed by an executor</td><td>Process one input partition, or aggregate one shuffle partition</td></tr>
+  </tbody></table></div>
+  <p>A <strong>partition</strong> is one piece of a distributed dataset. Partition count is not machine count. One executor can process many partitions over time. A <strong>task slot</strong> here means capacity to run a task concurrently; the available cores and task resource settings limit that capacity.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">An illustrative aggregation job</h3>
+    <div class="edu-scope"><span class="edu-stage">Stage A · four input partitions, four tasks</span><div class="spark-task-grid"><div class="edu-card">Task A0<br>Read + filter<br>Partial totals</div><div class="edu-card">Task A1<br>Read + filter<br>Partial totals</div><div class="edu-card">Task A2<br>Read + filter<br>Partial totals</div><div class="edu-card">Task A3<br>Read + filter<br>Partial totals</div></div></div>
+    <div class="spark-shuffle-band"><strong>Shuffle boundary</strong><span>Redistribute partial results by page path</span></div>
+    <div class="edu-scope"><span class="edu-stage">Stage B · two shuffle partitions, two tasks</span><div class="edu-grid"><div class="edu-card">Task B0<br>Merge assigned keys<br>Compute averages</div><div class="edu-card">Task B1<br>Merge assigned keys<br>Compute averages</div></div></div>
+    <figcaption>The four and two partitions are chosen for the drawing. Our tiny CSV does not necessarily produce them. Sorting, adaptive query execution and some actions can add or change jobs and stages; one action is not a guarantee of exactly one job.</figcaption>
+  </figure>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Four tasks can run on two executors</h3>
+    <div class="table-wrap"><table><thead><tr><th>Available capacity</th><th>First wave</th><th>Second wave</th></tr></thead><tbody><tr><td>Executor A · one task slot</td><td>Task A0</td><td>Task A2</td></tr><tr><td>Executor B · one task slot</td><td>Task A1</td><td>Task A3</td></tr></tbody></table></div>
+    <figcaption>An illustrative schedule with one slot per executor and similar task durations. Actual task assignment and overlap depend on availability, data locality and execution time.</figcaption>
+  </figure>
+  <h3>Why a shuffle matters</h3>
+  <p>A <strong>shuffle</strong> redistributes records or partial results so that the required related data can be processed together. Input files are not usually organized so that every <code>/search</code> record starts in the same partition. A grouped average therefore needs to bring together partial sums and counts for each path.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Group by a key, not by the original machine</h3>
+    <div class="edu-grid"><div class="edu-card"><strong>Input partition 0</strong><p><code>/search → (30, 2)</code></p><p><code>/courses → (80, 1)</code></p></div><div class="edu-card"><strong>Input partition 1</strong><p><code>/search → (90, 1)</code></p><p><code>/courses → (120, 1)</code></p></div></div>
+    <div class="spark-shuffle-band"><strong>Partition by path</strong><span>All partials for the same key go to the same destination partition</span></div>
+    <div class="edu-grid"><div class="edu-card"><strong>Destination partition 0</strong><p><code>/search → (120, 3)</code></p><p>Average: <b>40 ms</b></p></div><div class="edu-card"><strong>Destination partition 1</strong><p><code>/courses → (200, 2)</code></p><p>Average: <b>100 ms</b></p></div></div>
+    <figcaption>Only two keys are shown, with a possible assignment chosen for illustration. A real destination partition can contain several keys. Shuffle can involve network transfer, serialization and local disk I/O.</figcaption>
+  </figure>
+  <h3>What happens if an executor disappears?</h3>
+  <p>Spark tracks <strong>lineage</strong>: the dependencies needed to reproduce a dataset’s partitions. If a task or cached partition is lost, Spark can retry the task or recompute missing data from those dependencies, provided its inputs remain available. Lost shuffle output may require upstream tasks to run again. HDFS replication protects stored block copies; Spark retries and recomputation address a different part of the system.</p>
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Two kinds of recovery</h3>
+    <div class="edu-grid"><div class="edu-card spark-storage"><strong>Stored input block unavailable</strong><p>HDFS may supply another replica.</p><p>Responsibility: durable storage</p></div><div class="edu-card spark-compute"><strong>Computed partition unavailable</strong><p>Spark can schedule work to reproduce it.</p><p>Responsibility: computation</p></div></div>
+    <figcaption>A cache is not a backup. Driver failure and application recovery also depend on deployment and configuration; executor fault recovery does not make every application failure automatic.</figcaption>
+  </figure>
+  <p class="source-note">Details: <a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">cluster components and terminology</a>, <a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">application submission</a>, <a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Spark on YARN</a>, and <a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html#rdd-persistence">persistence and recovery</a>.</p>
+  <p class="chapter-bridge">We now know where the program runs. Next we need to decide how to represent its distributed data: as RDD elements or as rows in a DataFrame.</p>
+</section>
+
+<section class="section" id="data-models">
+  <div class="section-index">Spark · Spark foundations</div>
+  <h2>RDDs and DataFrames: expressing distributed work</h2>
+  <p class="chapter-question">What does Spark distribute, and how much of our intention can it see?</p>
+
+  <p>The driver and executors tell us <em>where</em> work runs. A dataset tells us <em>what</em> they work on. Spark divides a distributed dataset into <strong>partitions</strong>: logical pieces that tasks can process independently. Within a stage, a task processes one partition. An executor can process many partitions over time; partitions are not permanently assigned to particular machines.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Storage, partitions, and execution are different layers</h3>
+    <div class="edu-stack">
+      <div class="edu-scope"><span class="edu-stage">Storage layer</span><div class="edu-card"><strong>Files and storage blocks</strong><p>An HDFS block is a storage unit. Spark can also read other supported storage systems.</p></div></div>
+      <div class="edu-down" aria-hidden="true">↓</div>
+      <div class="edu-scope"><span class="edu-stage">Dataset layer · illustrative partitioning</span><div class="edu-grid"><div class="edu-card"><strong>Partitions P0 and P1</strong><p>Logical subsets of records</p></div><div class="edu-card"><strong>Partitions P2 and P3</strong><p>More independently scheduled work</p></div></div></div>
+      <div class="edu-down" aria-hidden="true">↓</div>
+      <div class="edu-scope"><span class="edu-stage">Execution layer</span><div class="edu-card"><strong>Available executor task slots</strong><p>Tasks run as slots become available; further tasks can reuse the same slots.</p></div></div>
+    </div>
+    <figcaption>Four partitions here do not imply four machines, four executors, or four HDFS blocks. Input format, file splitting, and later transformations affect partitioning.</figcaption>
+  </figure>
+
+  <p>An <strong>RDD</strong> (Resilient Distributed Dataset) is an immutable, partitioned collection of elements. <em>Immutable</em> means that a transformation describes a new dataset instead of modifying the existing one. An RDD can hold Python tuples and lets us provide functions for processing them. A <strong>DataFrame</strong> adds named columns and a <strong>schema</strong>: the column names and data types. This structure lets Spark reason about operations such as filtering, selecting columns, and aggregation.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Two programming interfaces, different information for Spark</h3>
+    <div class="edu-grid">
+      <div class="edu-card"><strong>RDD · explicit functions</strong><code>("/search", 10.0)</code><p>You write the mapping and combination functions. Spark schedules their dependencies; arbitrary Python logic is not a relational expression it can freely rewrite.</p></div>
+      <div class="edu-card"><strong>DataFrame · structured expressions</strong><code>path: string<br>response_ms: double</code><p>You express which rows, columns, and groups you need. Spark's SQL optimizer can choose how to compute them.</p></div>
+    </div>
+    <div class="edu-commands"><strong>SQL is another entrance:</strong> SQL text and DataFrame expressions use the same Spark SQL execution engine.</div>
+    <figcaption>For this table-shaped problem, use DataFrames first. The RDD version makes the distributed aggregation mechanism visible.</figcaption>
+  </figure>
+
+  <p>The following snippets assume that <code>spark</code> is an existing <code>SparkSession</code>, the application's entry point to DataFrame and SQL operations. The <a href="/bigdata/spark/lab-guide/#pyspark-lab">runnable lab</a> creates it. Read the shared <code>requests.csv</code> using an explicit schema so a missing measurement cannot cause Spark to guess the column's meaning. All nonmissing measurements in this teaching dataset are nonnegative.</p>
+
+  <div class="code">
+    <div class="code-head"><span>PySpark · read, clean, and describe the average</span><button class="copy" type="button">Copy</button></div>
+    <pre><code>from pyspark.sql import functions as F
+
+requests = (spark.read
+    .option("header", True)
+    .option("mode", "FAILFAST")
+    .schema("path STRING, response_ms DOUBLE")
+    .csv("requests.csv"))
+
+clean = requests.filter(
+    F.col("path").isNotNull()
+    &amp; F.col("response_ms").isNotNull()
+)
+
+averages = clean.groupBy("path").agg(
+    F.avg("response_ms").alias("avg_ms")
+)
+averages.orderBy("path").show()</code></pre>
+  </div>
+
+  <p><code>filter</code> retains matching rows, <code>groupBy</code> defines groups, and <code>agg</code> specifies an aggregation. <code>F.avg</code> is a built-in Spark expression: calling it from Python does not run a Python function once per input row. <code>show</code> requests a displayed result; <code>orderBy</code> gives that display a predictable order.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Missing data changes the denominator</h3>
+    <div class="edu-grid">
+      <div class="edu-scope"><span class="edu-stage">Eight input records</span><div class="table-wrap"><table><thead><tr><th scope="col">path</th><th scope="col">response_ms</th></tr></thead><tbody><tr><td>/search</td><td>10</td></tr><tr><td>/courses</td><td>80</td></tr><tr><td>/search</td><td>20</td></tr><tr><td>/courses</td><td>120</td></tr><tr><td>/search</td><td>90</td></tr><tr><td>/library</td><td>50</td></tr><tr><td>/library</td><td>70</td></tr><tr><td>/courses</td><td>blank → NULL</td></tr></tbody></table></div></div>
+      <div class="edu-scope"><span class="edu-stage">Seven retained measurements</span><div class="table-wrap"><table><thead><tr><th scope="col">path</th><th scope="col">Average</th></tr></thead><tbody><tr><td>/courses</td><td>200 ÷ 2 = 100 ms</td></tr><tr><td>/library</td><td>120 ÷ 2 = 60 ms</td></tr><tr><td>/search</td><td>120 ÷ 3 = 40 ms</td></tr></tbody></table></div><p>A missing duration is not a zero-millisecond request.</p></div>
+    </div>
+    <figcaption>Spark's AVG ignores NULL measurements. The explicit filter also gives the DataFrame and RDD examples the same seven valid records; COUNT(*) would count all retained rows.</figcaption>
+  </figure>
+
+  <p>To expose the mechanism, convert the cleaned rows to an RDD and attach a <code>(sum, count)</code> state to each path. <code>reduceByKey</code> merges states for equal keys, including local combining before the shuffle. Divide only after combining the totals. <code>mapValues</code> changes each value while retaining its key.</p>
+
+  <div class="code">
+    <div class="code-head"><span>PySpark RDD · the same average, with explicit aggregation state</span><button class="copy" type="button">Copy</button></div>
+    <pre><code>rdd_averages = (clean.rdd
+    .map(lambda row: (row.path, (row.response_ms, 1)))
+    .reduceByKey(lambda a, b: (a[0] + b[0], a[1] + b[1]))
+    .mapValues(lambda state: state[0] / state[1]))
+
+print(sorted(rdd_averages.collect()))
+# [('/courses', 100.0), ('/library', 60.0), ('/search', 40.0)]</code></pre>
+  </div>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Combine sufficient information, not partial averages</h3>
+    <div class="edu-grid"><div class="edu-card"><strong>Illustrative partition A</strong><code>/search: 10, 20</code><p>sum = 30 · count = 2</p></div><div class="edu-card"><strong>Illustrative partition B</strong><code>/search: 90</code><p>sum = 90 · count = 1</p></div></div>
+    <div class="edu-down" aria-hidden="true">↓</div>
+    <div class="edu-card"><strong>Merged state: (120, 3)</strong><code>120 / 3 = 40 ms</code><p>Averaging the two partial averages would give (15 + 90) / 2 = 52.5 ms, which is wrong.</p></div>
+    <figcaption>The partition sizes differ, so their averages need different weights. Keeping sum and count preserves those weights.</figcaption>
+  </figure>
+
+  <p><code>collect</code> transfers every result record to the driver. Three grouped results fit here; a large dataset may exhaust driver memory. Keep large results distributed and write them to storage. Prefer built-in DataFrame expressions when they express the task; use RDD functions when that lower-level control is actually needed.</p>
+  <p class="source-note">Official references: <a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">SQL and DataFrames</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-getting-started.html">SparkSession and DataFrame operations</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.html">RDD API</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data sources</a>, and <a href="https://spark.apache.org/docs/4.3.0/sql-ref-null-semantics.html">NULL semantics</a>.</p>
+  <p class="chapter-bridge">We have described the required answer. Next, follow when that description becomes executor work.</p>
+</section>
+
+<section class="section" id="lazy-execution">
+  <div class="section-index">Spark · Spark foundations</div>
+  <h2>From transformations to running tasks</h2>
+  <p class="chapter-question">Why can several lines of Spark code describe work without producing its result?</p>
+
+  <p>A <strong>transformation</strong> describes a new distributed dataset: examples include RDD <code>map</code> and DataFrame <code>filter</code>, <code>select</code>, and grouped aggregation. An <strong>action</strong> asks Spark to compute an outcome, such as <code>count</code>, <code>show</code>, <code>collect</code>, or writing output. Spark delays the main computation until an action needs it. This is <strong>lazy execution</strong>.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Describing work and requesting a result are separate steps</h3>
+    <div class="edu-stack">
+      <div class="edu-scope"><span class="edu-stage">Describe</span><div class="edu-card"><strong>Read definition → filter → grouped average</strong><p>Build a dependency graph or query plan. No average has yet been returned.</p></div></div>
+      <div class="edu-down" aria-hidden="true">↓</div>
+      <div class="edu-scope"><span class="edu-stage">Request and execute</span><div class="edu-card"><strong>show() → scheduling → executor tasks → displayed rows</strong><p>The action requests the computation needed for its result.</p></div></div>
+    </div>
+    <figcaption>Lazy does not mean “no work of any kind”: file discovery, metadata access, or schema inference can happen earlier. The explicit schema avoids inference in this example.</figcaption>
+  </figure>
+
+  <p>The <strong>lineage</strong> of an RDD is its chain of dependencies: which earlier datasets and transformations can recreate it. A DataFrame has a <strong>logical plan</strong> describing relational operations. Spark analyzes and optimizes that plan, then chooses a <strong>physical plan</strong> of execution operators. Dependencies therefore support both planning and recovery; they are more than a record of source-code order.</p>
+  <p>Execution groups compatible work into stages. A <strong>narrow dependency</strong> lets an output partition use a limited set of parent partitions, as with a simple per-record filter. A <strong>wide dependency</strong> requires redistribution across partitions. That redistribution is the <strong>shuffle</strong> introduced earlier: equal keys must reach the appropriate aggregation partition.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">A filter can stay local; grouping may cross a shuffle boundary</h3>
+    <div class="edu-grid">
+      <div class="edu-scope"><span class="edu-stage">Narrow · independent filtering</span><div class="edu-stack"><div class="edu-card"><strong>Input partition A → filtered A</strong><p>Inspect A's records locally.</p></div><div class="edu-card"><strong>Input partition B → filtered B</strong><p>Inspect B's records locally.</p></div></div></div>
+      <div class="edu-scope"><span class="edu-stage">Wide · group by path</span><div class="edu-stack"><div class="edu-card"><strong>Partial states from A and B</strong><p>Both may contain /search.</p></div><div class="edu-down" aria-hidden="true">↓</div><div class="edu-card"><strong>Redistribute by key</strong><p>Combine the /search states in their destination partition.</p></div></div></div>
+    </div>
+    <figcaption>Compatible narrow operations can be pipelined: a task applies them in sequence without storing every intermediate dataset. A required shuffle separates producer work from dependent consumer work.</figcaption>
+  </figure>
+
+  <p>Use <code>averages.explain("formatted")</code> to inspect the physical plan. Read the data flow from the scan upward in the printed tree. The figure reverses that presentation into a top-to-bottom reading sequence. It omits final display ordering and is a typical plan, not an exact transcript for every configuration.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Recognizing the work inside an average query</h3>
+    <div class="edu-stack">
+      <div class="edu-card"><strong>Scan</strong><p>Read the required columns from the source.</p></div>
+      <div class="edu-card"><strong>Filter / Project</strong><p>Retain valid rows; a projection selects or computes columns. Some operations may be combined or absent.</p></div>
+      <div class="edu-card"><strong>HashAggregate · partial aggregation</strong><p>Build local sums and counts for each path.</p></div>
+      <div class="edu-card"><strong>Exchange · hash partitioning by path</strong><p>Redistribute partial states so matching keys can be combined.</p></div>
+      <div class="edu-card"><strong>HashAggregate · final aggregation</strong><p>Merge the states and finish each average.</p></div>
+    </div>
+    <figcaption>HashAggregate uses a hash-based grouping structure. Exchange names data redistribution in the plan; this grouping exchange is a shuffle. One displayed operator is not necessarily one task or one stage.</figcaption>
+  </figure>
+
+  <p><strong>Adaptive Query Execution (AQE)</strong> uses runtime statistics to revise a SQL/DataFrame plan. It can coalesce small shuffle partitions and change eligible join strategies. Consequently, partition counts, task counts, and the resulting stage structure can differ from an initial plan. An action can involve multiple scheduler jobs; avoid assuming “one action equals one job.” Inspect the executed plan and Spark UI to establish what actually ran.</p>
+  <p class="source-note">Official references: <a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html#rdd-operations">RDD operations and dependencies</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.explain.html">DataFrame.explain</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html#adaptive-query-execution">AQE</a>, and <a href="https://spark.apache.org/docs/4.3.0/web-ui.html">Spark web UI</a>.</p>
+  <p class="chapter-bridge">A second action may need the same upstream work again. Caching lets us choose which computed data should be retained for reuse.</p>
+</section>
+
+<section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/dag-hive-tez/"><span>Previous topic</span><strong>DAGs, Hive &amp; Tez</strong></a><a href="/bigdata/spark/lab-guide/"><span>Next topic</span><strong>PySpark environment &amp; lab</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>

@@ -140,7 +140,14 @@ def main():
                 print(result)
 
         if args.pause:
-            input("\nInspect Jobs, Stages, SQL, and Storage in the Spark UI. Press Enter to stop. ")
+            print(
+                "\nInspect Jobs, Stages, SQL, and Storage in the Spark UI. Press Enter to stop.",
+                flush=True,
+            )
+            # spark-submit does not forward stdin to the Python child. Read the
+            # controlling terminal on the supported Linux/macOS/WSL platforms.
+            with open("/dev/tty", encoding="utf-8") as terminal:
+                terminal.readline()
     finally:
         if clean is not None:
             clean.unpersist(blocking=True)

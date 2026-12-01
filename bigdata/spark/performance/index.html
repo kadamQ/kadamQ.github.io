@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Observe materialized data, locate shuffle boundaries and use actual execution evidence to explain performance."><title>Caching, plans and the Spark UI | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/">Spark foundations</a><a href="/bigdata/spark/lab-guide/">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/" class="active" aria-current="page">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">Caching &amp; execution evidence</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>Caching, plans and the Spark UI</h1><p class="lead">Observe materialized data, locate shuffle boundaries and use actual execution evidence to explain performance.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#performance">Caching and performance: explain the work saved</a><a href="#spark-ui">Connect an action to its running work</a></nav><p class="topic-prerequisite">Run <a href="/bigdata/spark/data-analysis/">the DataFrame analysis</a> first. Keep its process open with <code>--pause</code> to inspect the live application UI.</p><section class="section" id="performance">
+  <div class="section-index">Spark · Caching &amp; execution evidence</div>
+  <h2>Caching and performance: explain the work saved</h2>
+  <p class="chapter-question">Which repeated computation can we avoid, and what still costs time?</p>
+
+  <p><strong>Caching</strong> asks Spark to retain computed partitions for later use. <code>cache()</code> records that intention; it does not immediately compute the whole dataset. An action <strong>materializes</strong> data, meaning it actually computes it. Cache a useful intermediate dataset when multiple later actions reuse it and the saved work justifies the storage and materialization cost.</p>
+
+  <div class="code">
+    <div class="code-head"><span>PySpark · reuse one cleaned input for two analyses</span><button class="copy" type="button">Copy</button></div>
+    <pre><code>reusable = clean.cache()
+try:
+    reusable.count()  # materialize the full cleaned dataset: 7 rows
+    reusable.groupBy("path").agg(
+        F.avg("response_ms").alias("avg_ms")
+    ).show()
+    reusable.filter(F.col("response_ms") &gt;= 80).count()
+finally:
+    reusable.unpersist()</code></pre>
+  </div>
+
+  <figure class="diagram edu-figure" data-spark-cache-demo>
+    <h3 class="edu-title">Follow the lifetime of a cached dataset</h3>
+    <p>A teaching model, not a running Spark session or a benchmark. Choose a snapshot of the sequence.</p>
+    <div class="mr-controls" data-cache-controls role="group" aria-label="Cache model snapshots" style="display:none" hidden>
+      <button class="control" type="button" data-cache-state="plan" aria-pressed="true" aria-controls="spark-cache-plan">1. Plan</button>
+      <button class="control" type="button" data-cache-state="first" aria-pressed="false" aria-controls="spark-cache-first">2. First action</button>
+      <button class="control" type="button" data-cache-state="reuse" aria-pressed="false" aria-controls="spark-cache-reuse">3. Reuse</button>
+      <button class="control" type="button" data-cache-state="release" aria-pressed="false" aria-controls="spark-cache-release">4. Unpersist</button>
+    </div>
+    <div class="edu-scope" id="spark-cache-plan" data-cache-panel="plan" role="region" aria-labelledby="spark-cache-plan-title"><span class="edu-stage" id="spark-cache-plan-title">1 · Build the plan and call cache()</span><div class="edu-grid"><div class="edu-card"><strong>Source → clean</strong><p>Read and filter are described.</p></div><div class="edu-card"><strong>Cache requested</strong><p>No cached partitions have been computed yet.</p></div></div></div>
+    <div class="edu-scope" id="spark-cache-first" data-cache-panel="first" role="region" aria-labelledby="spark-cache-first-title"><span class="edu-stage" id="spark-cache-first-title">2 · First action: count()</span><div class="edu-grid"><div class="edu-card"><strong>Read → filter → retain</strong><p>Compute the cleaned partitions and attempt to store them.</p></div><div class="edu-card"><strong>Return 7 to the driver</strong><p>The count is a small result; cached records stay with execution storage.</p></div></div></div>
+    <div class="edu-scope" id="spark-cache-reuse" data-cache-panel="reuse" role="region" aria-labelledby="spark-cache-reuse-title"><span class="edu-stage" id="spark-cache-reuse-title">3 · Run another analysis</span><div class="edu-grid"><div class="edu-card"><strong>Read retained partitions</strong><p>Reuse available cached data instead of rereading and cleaning it.</p></div><div class="edu-card"><strong>Perform the new work</strong><p>Grouping still needs aggregation and any required shuffle.</p></div></div></div>
+    <div class="edu-scope" id="spark-cache-release" data-cache-panel="release" role="region" aria-labelledby="spark-cache-release-title"><span class="edu-stage" id="spark-cache-release-title">4 · Call unpersist()</span><div class="edu-grid"><div class="edu-card"><strong>Release this cache</strong><p>Remove its stored blocks from memory and disk.</p></div><div class="edu-card"><strong>The computation remains defined</strong><p>A later action can recompute it from the source.</p></div></div></div>
+    <p data-cache-status aria-live="polite" aria-atomic="true">The four snapshots describe cache registration, computation, reuse, and cleanup.</p>
+    <figcaption>The model assumes a stable source and successful execution. No cache hit, speedup, or duration is guaranteed.</figcaption>
+  </figure>
+
+  <p>The warm-up <code>count()</code> is useful for observing full materialization; production code need not add it if the first useful action already computes the necessary partitions. A preview such as <code>show()</code> may visit only part of the dataset. <code>unpersist()</code> releases retained data when reuse ends; its default removal is asynchronous.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Cached does not mean every record stays in RAM</h3>
+    <div class="edu-grid three">
+      <div class="edu-card"><strong>Available in memory</strong><p>Reuse the retained partition.</p></div>
+      <div class="edu-card"><strong>Available on disk</strong><p>Read the retained disk copy when the storage level allows it.</p></div>
+      <div class="edu-card"><strong>No retained copy</strong><p>Recompute missing data from dependencies and an available source.</p></div>
+    </div>
+    <figcaption>In Spark 4.3.0, DataFrame.cache() defaults to MEMORY_AND_DISK_DESER. RDD.cache() defaults to MEMORY_ONLY. Their defaults differ.</figcaption>
+  </figure>
+
+  <p>Cached data competes with execution for resources. Aggregation and sorting can also <strong>spill</strong> temporary working data to disk when memory is insufficient. A spill is distinct from intentionally persisting a dataset. Executor loss may require recomputation. Spark can benefit from memory without requiring the entire workload to fit in RAM.</p>
+
+  <h3>Reduce unnecessary work before adding resources</h3>
+  <p>Filter unwanted rows and <strong>project</strong> only required columns before expensive joins or aggregations, when doing so preserves the query's meaning. Spark's optimizer can move suitable expressions and push supported operations into data sources; inspect the plan to see the result. Source capabilities matter: selecting fewer columns does not imply a CSV reader can skip the same bytes as a columnar format such as Parquet, which stores data by column.</p>
+  <p>A shuffle moves data between partitions and may incur <strong>serialization</strong> (encoding records for transfer or storage), network transfer, and disk I/O. Combine locally when possible, avoid unnecessary repartitioning, and investigate large exchanges. <strong>Skew</strong> means an uneven distribution of work: one partition can dominate a stage while other tasks finish.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">More workers do not automatically remove an uneven workload</h3>
+    <div class="edu-grid">
+      <div class="edu-scope"><span class="edu-stage">Illustrative balanced work</span><div class="edu-stack"><div class="edu-card">Task A · 100 work units</div><div class="edu-card">Task B · 100 work units</div><div class="edu-card">Task C · 100 work units</div></div></div>
+      <div class="edu-scope"><span class="edu-stage">Illustrative skewed work</span><div class="edu-stack"><div class="edu-card">Task A · 10 work units</div><div class="edu-card">Task B · 10 work units</div><div class="edu-card">Task C · 280 work units</div></div></div>
+    </div>
+    <figcaption>Both sides contain 300 work units. These are conceptual loads, not measured durations. Adding partitions does not necessarily split a single hot grouping key.</figcaption>
+  </figure>
+
+  <p>Many small files add file discovery, opening, and scheduling overhead. Too few partitions limit parallelism; too many tiny partitions add task overhead. AQE can improve some situations, but it does not remove every skew or poor file-layout problem. A tiny local example is therefore a correctness and observation exercise, not evidence that Spark is faster than another engine.</p>
+
+  <figure class="diagram edu-figure">
+    <h3 class="edu-title">Match each performance question to evidence</h3>
+    <div class="edu-grid three">
+      <div class="edu-card"><strong>Query plan</strong><p>What is scanned? Where are filters, aggregates, and exchanges?</p></div>
+      <div class="edu-card"><strong>SQL / stage views</strong><p>Which tasks take longest? How much shuffle and spill occurred?</p></div>
+      <div class="edu-card"><strong>Storage view</strong><p>Which cached partitions exist? How much memory or disk do they use?</p></div>
+    </div>
+    <figcaption>Use explain() for planned work and the Spark UI for observed execution. Compare the same input, resources, output semantics, and cache conditions.</figcaption>
+  </figure>
+
+  <p class="source-note">Official references: <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.cache.html">DataFrame.cache</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.persist.html">persistence</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.unpersist.html">unpersist</a>, <a href="https://spark.apache.org/docs/4.3.0/tuning.html">memory and execution tuning</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL performance tuning</a>, and <a href="https://spark.apache.org/docs/4.3.0/monitoring.html">monitoring</a>.</p>
+  <p class="chapter-bridge">Now use these mechanisms to make a fair <a href="/bigdata/spark/comparison/#comparison">MapReduce–Spark comparison</a>, then inspect a real execution in the <a href="/bigdata/spark/lab-guide/#pyspark-lab">PySpark lab</a>.</p>
+</section>
+
+<section class="section" id="spark-ui">
+  <div class="section-index">OBSERVE EXECUTION</div>
+  <h2>Connect an action to its running work</h2>
+  <p class="chapter-question">What evidence shows that Spark executed the plan?</p>
+  <p>The terminal confirms the answer. The <strong>Spark Web UI</strong> helps explain how the application obtained it. Run <a href="/bigdata/spark/lab/dataframe_analysis.py">dataframe_analysis.py</a> from the prepared <a href="/bigdata/spark/lab-guide/">lab environment</a> and leave the process at its final prompt.</p>
+  <div class="code"><div class="code-head"><span>Bash · preserve the application's live UI</span><button class="copy" type="button" aria-label="Copy analysis UI inspection command">Copy</button></div><pre><code>spark-submit --master 'local[2]' dataframe_analysis.py --pause</code></pre></div>
+  <p>Open the UI address printed by the script. It usually uses port <strong>4040</strong>; another application may already occupy that port. The UI belongs to this application's driver and remains available while the application is running. Pressing Enter ends the pause, releases the cached data and stops Spark. In a remote notebook such as Colab, the runtime's <code>localhost</code> is not your own computer's browser address.</p>
+
+  <h3>Find the action by its job group</h3>
+  <p>The script labels related work with a job group. Locate that label or its description in <strong>Jobs</strong>, then open the job details. These labels connect the UI to the following code regions.</p>
+  <div class="table-wrap"><table><thead><tr><th>Job group</th><th>Action in the script</th><th>Result to check in the terminal</th></tr></thead><tbody>
+    <tr><td><code>analysis-input</code></td><td><code>requests.count()</code>, then <code>clean.count()</code></td><td>8 input rows; 7 valid rows. The second action materialises the cache.</td></tr>
+    <tr><td><code>analysis-projection</code></td><td>Display the sorted projection with <code>show()</code></td><td>7 rows, including the seconds column</td></tr>
+    <tr><td><code>analysis-slow</code></td><td>Display the sorted filtered DataFrame</td><td>3 measurements at least 80 ms</td></tr>
+    <tr><td><code>analysis-grouped</code></td><td>Display the grouped result after printing its plan</td><td>3 page summaries</td></tr>
+    <tr><td><code>analysis-summary</code></td><td>Display <code>global_stats(clean)</code></td><td>Count, mean, sample standard deviation, minimum and maximum</td></tr>
+    <tr><td><code>analysis-sql</code></td><td>Display the sorted SQL result</td><td>The same 3 page summaries</td></tr>
+  </tbody></table></div>
+  <aside class="note"><strong>A label is not a job-count guarantee</strong><div>One group can contain several actions, and one action can produce multiple jobs. Sorting, result retrieval and adaptive query execution can affect the observed work. Record the IDs and counts in your own run; do not infer them from the number of Python statements.</div></aside>
+
+  <h3>Trace one grouped result through the UI</h3>
+  <ol>
+    <li><strong>Jobs:</strong> open work associated with <code>analysis-grouped</code>. Note the associated stages and follow the link to its SQL query when available.</li>
+    <li><strong>SQL:</strong> inspect the executed plan. Find the aggregation and an <code>Exchange</code> that redistributes data by <code>path</code>. Check the exchange's partitioning description: an extra exchange may belong to the requested sort. A plan node is an operation, not a physical machine.</li>
+    <li><strong>Stages:</strong> open a stage and inspect its task list, input and shuffle metrics. A task processes one partition for that stage; a retry creates another task attempt. Shuffle write and read describe exchanged data, even when execution is local.</li>
+    <li><strong>Environment and Executors:</strong> check the configured master and available execution resources. <code>local[2]</code> allows two task threads on this computer. It does not create two machines, and it does not force every stage to have two partitions.</li>
+  </ol>
+  <p>The script also prints <code>explain(mode="formatted")</code> before displaying the grouped result. Compare this with the completed query in the UI. <strong>Adaptive query execution (AQE)</strong> can revise the physical plan using runtime statistics, including combining small shuffle partitions. The configured shuffle-partition count and the final task count therefore need not match.</p>
+
+  <h3>Observe persistence separately</h3>
+  <p>The analysis script caches <code>clean</code> and materialises it with <code>count()</code>. In <strong>Storage</strong>, inspect the retained partitions, storage level and reported sizes. This tab lists persisted datasets; simply assigning a DataFrame to a Python variable does not create an entry. You can repeat the focused cache exercise with the original <a href="/bigdata/spark/lab/spark_lab.py">spark_lab.py</a>:</p>
+  <div class="code"><div class="code-head"><span>Bash · inspect the original lab's materialised cache</span><button class="copy" type="button" aria-label="Copy cached Spark lab inspection command">Copy</button></div><pre><code>spark-submit --master 'local[2]' spark_lab.py --pause</code></pre></div>
+  <p>Building <code>select</code>, <code>filter</code> or <code>groupBy</code> expressions constructs a plan without running its row computation. An action requests execution. This does not imply that every planning step is free: resolving files or inferring a schema can require metadata access or additional work. This lab supplies the CSV schema explicitly.</p>
+
+  <details><summary>Check your interpretation · you see one task in a local[2] application. Is one thread broken?</summary><p>No. That stage may have only one partition to process, possibly after AQE coalesces shuffle partitions. Two threads are capacity, not a requirement to schedule two tasks. Inspect the completed plan and the stage's partition work before drawing a conclusion.</p></details>
+  <div class="edu-check"><strong>Evidence to record</strong><p>Choose one action and record its job group, associated job and stage IDs, a relevant plan operation, task count and any shuffle read/write. Explain one connection between those observations and the Python code. The goal is a supported explanation, not a predetermined screenshot or runtime.</p></div>
+  <p class="source-note">Apache Spark 4.3.0 references: <a href="https://spark.apache.org/docs/4.3.0/web-ui.html">Web UI tabs and application lifetime</a>, <a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html#adaptive-query-execution">adaptive query execution</a> and <a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html#master-urls">local master settings</a>. Job-group names and action mappings refer to the supplied lab script.</p>
+</section>
+<section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/spark/data-analysis/"><span>Previous topic</span><strong>DataFrames &amp; Spark SQL</strong></a><a href="/bigdata/spark/comparison/"><span>Next topic</span><strong>Comparison &amp; RDD practice</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>

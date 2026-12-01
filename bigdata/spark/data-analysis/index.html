@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Inspect a schema, filter and derive columns, calculate descriptive statistics, and express the same analysis in SQL."><title>DataFrame analysis and Spark SQL | Teaching materials</title><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/hadoop-lesson.css"><link rel="stylesheet" href="/assets/spark-lesson.css"><link rel="stylesheet" href="/assets/course.css"><script src="/assets/course.js" defer></script><script src="/assets/site.js" defer></script><script src="/assets/spark-demo.js" defer></script></head><body class="topic-page"><a class="skip-link" href="#main">Skip to content</a><header class="top"><div class="top-inner"><a href="/" class="brand">Teaching materials</a><nav aria-label="Main navigation"><a href="/bigdata/">Big Data</a><a href="/bigdata/hadoop/">Hadoop</a><a href="/bigdata/spark/">Spark</a></nav><button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button></div></header><div class="layout"><aside class="sidebar" aria-label="Course navigation"><details class="course-menu" open><summary>Course navigation</summary><nav aria-label="Topic navigation"><a class="back" href="/bigdata/">All Big Data topics</a><div class="label">Hadoop</div><a href="/bigdata/hadoop/foundations/">Foundations &amp; ecosystem</a><a href="/bigdata/hadoop/lab-guide/">Local environment</a><a href="/bigdata/hadoop/hdfs/">HDFS &amp; file operations</a><a href="/bigdata/hadoop/yarn/">YARN &amp; applications</a><a href="/bigdata/hadoop/mapreduce/">MapReduce &amp; aggregation</a><a href="/bigdata/hadoop/wordcount/">Java WordCount lab</a><a href="/bigdata/hadoop/python-streaming/">Python Hadoop Streaming</a><div class="label">Execution graphs</div><a href="/bigdata/dag-hive-tez/">DAGs, Hive &amp; Tez</a><div class="label">Spark</div><a href="/bigdata/spark/foundations/">Spark foundations</a><a href="/bigdata/spark/lab-guide/">PySpark environment &amp; lab</a><a href="/bigdata/spark/data-analysis/" class="active" aria-current="page">DataFrames &amp; Spark SQL</a><a href="/bigdata/spark/performance/">Caching &amp; execution evidence</a><a href="/bigdata/spark/comparison/">Comparison &amp; RDD practice</a><a href="/bigdata/spark/structured-streaming/">Structured Streaming</a></nav></details></aside><main class="lesson" id="main"><nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/bigdata/">Big Data</a><span>/</span><a href="/bigdata/spark/">Spark</a><span>/</span><span aria-current="page">DataFrames &amp; Spark SQL</span></nav><div class="topic-hero"><div class="eyebrow">Spark</div><h1>DataFrame analysis and Spark SQL</h1><p class="lead">Inspect a schema, filter and derive columns, calculate descriptive statistics, and express the same analysis in SQL.</p></div><nav class="page-toc" aria-label="On this page"><strong>On this page</strong><a href="#data-analysis">Turn request records into evidence</a></nav><p class="topic-prerequisite">Use the <a href="/bigdata/spark/lab-guide/">same PySpark environment and lab download</a>. This topic expands the existing request-response dataset into a complete analytical exercise.</p><section class="section" id="data-analysis">
+  <div class="section-index">DATAFRAME ANALYSIS</div>
+  <h2>Turn request records into evidence</h2>
+  <p class="chapter-question">Which requests are slow, and how does each page compare?</p>
+  <p>Use the eight records in <a href="/bigdata/spark/lab/requests.csv">requests.csv</a> to practise selection, derived columns, filtering, grouped statistics and SQL. The <a href="/bigdata/spark/lab/dataframe_analysis.py">complete analysis script</a> runs every example. Prepare the classic PySpark environment in the <a href="/bigdata/spark/lab-guide/">lab guide</a>, then run this command inside the lab directory.</p>
+  <div class="code"><div class="code-head"><span>Bash · run the analysis and keep its UI available</span><button class="copy" type="button" aria-label="Copy DataFrame analysis command">Copy</button></div><pre><code>spark-submit --master 'local[2]' dataframe_analysis.py --pause</code></pre></div>
+
+  <h3>Read the schema before calculating</h3>
+  <p>The existing <code>read_requests</code> helper uses the explicit schema <code>path STRING, response_ms DOUBLE</code>. The blank final measurement becomes <code>null</code>. <code>clean_requests</code> keeps rows with both a path and a response time, leaving <strong>seven usable measurements</strong>. Here <code>spark</code> is an existing <code>SparkSession</code>.</p>
+  <div class="code"><div class="code-head"><span>PySpark · reuse the lab's input and cleaning functions</span><button class="copy" type="button" aria-label="Copy request loading example">Copy</button></div><pre><code>from pyspark.sql import functions as F
+from spark_lab import read_requests, clean_requests
+
+requests = read_requests(spark, "requests.csv")
+clean = clean_requests(requests)
+requests.printSchema()</code></pre></div>
+
+  <h3>Select columns, derive a value, filter rows</h3>
+  <p><code>select</code> chooses columns. <code>withColumn</code> returns a new DataFrame containing the derived column; the original <code>clean</code> remains available. Dividing by 1,000 changes the unit from milliseconds to seconds. <code>filter</code> chooses rows that satisfy a condition.</p>
+  <div class="code"><div class="code-head"><span>PySpark · the operations inside project_requests and slow_requests</span><button class="copy" type="button" aria-label="Copy projection and filtering examples">Copy</button></div><pre><code>projected = clean.select("path", "response_ms").withColumn(
+    "response_seconds", F.col("response_ms") / 1000.0
+)
+slow = clean.filter(F.col("response_ms") &gt;= 80)
+
+projected.orderBy("path", "response_ms").show(truncate=False)
+slow.orderBy("path", "response_ms").show(truncate=False)</code></pre></div>
+  <p>The projection still has seven rows: for example, 80 ms becomes 0.08 seconds. The filter keeps <strong>three rows</strong>: <code>/courses,80</code>, <code>/courses,120</code> and <code>/search,90</code>. Sorting makes the displayed result easy to compare; it does not change which rows satisfy the condition.</p>
+
+  <h3>Group measurements by page</h3>
+  <p><code>groupBy("path")</code> defines one group per page. Each aggregate describes that group's usable measurements. The script's <code>grouped_stats(clean)</code> performs this calculation.</p>
+  <div class="code"><div class="code-head"><span>PySpark · totals, counts, range and average</span><button class="copy" type="button" aria-label="Copy grouped statistics example">Copy</button></div><pre><code>grouped = clean.groupBy("path").agg(
+    F.sum("response_ms").alias("total_ms"),
+    F.count("*").alias("request_count"),
+    F.min("response_ms").alias("min_ms"),
+    F.max("response_ms").alias("max_ms"),
+    F.avg("response_ms").alias("avg_ms"),
+)
+grouped.orderBy("path").show(truncate=False)</code></pre></div>
+  <div class="table-wrap"><table><caption>Expected grouped results for the supplied CSV</caption><thead><tr><th>path</th><th>total_ms</th><th>request_count</th><th>min_ms</th><th>max_ms</th><th>avg_ms</th></tr></thead><tbody>
+    <tr><td><code>/courses</code></td><td>200</td><td>2</td><td>80</td><td>120</td><td>100</td></tr>
+    <tr><td><code>/library</code></td><td>120</td><td>2</td><td>50</td><td>70</td><td>60</td></tr>
+    <tr><td><code>/search</code></td><td>120</td><td>3</td><td>10</td><td>90</td><td>40</td></tr>
+  </tbody></table></div>
+  <p>The library and search totals are equal, but their averages differ because their counts differ. An average must retain the relationship between the total and its count.</p>
+
+  <h3>Summarise the whole column</h3>
+  <div class="code"><div class="code-head"><span>PySpark · the global_stats helper's exploratory summary</span><button class="copy" type="button" aria-label="Copy global summary example">Copy</button></div><pre><code>clean.select("response_ms").summary(
+    "count", "mean", "stddev", "min", "max"
+).show()</code></pre></div>
+  <p>Expect <strong>count 7</strong>, <strong>minimum 10</strong>, <strong>maximum 120</strong> and <strong>mean 440 / 7 ≈ 62.857 ms</strong>. The <code>stddev</code> value, approximately 39.036 ms, is the <strong>sample standard deviation</strong>, using a denominator of <code>n − 1</code>. These statistics describe the seven retained measurements.</p>
+
+  <h3>Ask the same question in SQL</h3>
+  <p>A temporary view names a DataFrame within this Spark session. It does not create a durable table or require a Hive service. The script's <code>sql_stats(spark, clean)</code> returns the same grouped columns and values.</p>
+  <div class="code"><div class="code-head"><span>PySpark + SQL · equivalent grouped analysis</span><button class="copy" type="button" aria-label="Copy equivalent Spark SQL analysis">Copy</button></div><pre><code>clean.createOrReplaceTempView("analysis_requests")
+spark.sql("""
+    SELECT path,
+           SUM(response_ms) AS total_ms,
+           COUNT(*) AS request_count,
+           MIN(response_ms) AS min_ms,
+           MAX(response_ms) AS max_ms,
+           AVG(response_ms) AS avg_ms
+    FROM analysis_requests
+    GROUP BY path
+""").orderBy("path").show(truncate=False)</code></pre></div>
+
+  <aside class="note"><strong>Count the observations you actually measured</strong><div>On the raw input, <code>COUNT(*)</code> counts eight rows, while <code>COUNT(response_ms)</code> counts seven non-null values. <code>SUM</code>, <code>AVG</code>, <code>MIN</code> and <code>MAX</code> ignore null measurements. For the raw courses group, <code>SUM(response_ms) / COUNT(*)</code> is 200 / 3, while <code>AVG(response_ms)</code> is 200 / 2. Cleaning first makes those denominators agree. A comparison such as <code>response_ms &gt;= 80</code> is unknown for a null value, so that row does not pass the filter.</div></aside>
+
+  <details><summary>Exercise · raise the slow-request threshold to 100 ms</summary><p><strong>Solution.</strong> Call <code>slow_requests(clean, threshold_ms=100)</code>, or change the filter to <code>F.col("response_ms") &gt;= 100</code>. Only <code>/courses,120</code> remains. The grouped statistics over the original <code>clean</code> DataFrame remain unchanged.</p></details>
+  <details><summary>Exercise · add /search,80 to a copy of the input and predict the result</summary><p><strong>Solution.</strong> There are eight valid measurements. Search has total 200 ms, count 4 and average 50 ms; its minimum and maximum remain 10 and 90 ms. The overall mean becomes 520 / 8 = 65 ms. Run the analysis with <code>--csv path/to/your-copy.csv</code> to check the prediction.</p></details>
+  <p class="source-note">Apache Spark 4.3.0 references: <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.withColumn.html">derived columns</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.summary.html">summary statistics</a>, <a href="https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/api/pyspark.sql.functions.stddev.html">sample standard deviation</a> and <a href="https://spark.apache.org/docs/4.3.0/sql-ref-null-semantics.html">null semantics</a>. Expected numeric results are calculated from the supplied CSV.</p>
+</section>
+<section class="section" id="references">
+  <div class="section-index">Further reading</div>
+  <h2>Official documentation</h2>
+  <p>The executable PySpark examples use Spark 4.3.0. The optional Hive SQL example assumes a separately configured Hive-on-Tez environment. Consult version-specific documentation when changing either environment.</p>
+  <h3>Spark</h3>
+  <ul>
+    <li><a href="https://spark.apache.org/docs/4.3.0/">Spark 4.3.0 overview and runtime requirements</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/cluster-overview.html">Cluster components: applications, drivers, executors, jobs and stages</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/submitting-applications.html">Submitting applications and deploy modes</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/running-on-yarn.html">Running Spark on YARN</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-programming-guide.html">Spark SQL and DataFrames</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/rdd-programming-guide.html">RDD operations, shuffle and persistence</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html">SQL plans, caching and Adaptive Query Execution</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html">PySpark installation</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-csv.html">CSV data source and parsing options</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/sql-data-sources-hive-tables.html">Hive table and Metastore integration</a></li>
+    <li><a href="https://spark.apache.org/docs/4.3.0/monitoring.html">Monitoring, UI and event logs</a></li>
+  </ul>
+  <h3>Hive, Tez and the Hadoop foundation</h3>
+  <ul>
+    <li><a href="https://hive.apache.org/general/downloads/">Hive releases and runtime compatibility</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/user/hiveserver2-overview/">HiveServer2 service architecture</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive table definitions</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/language/languagemanual-explain/">Hive EXPLAIN</a></li>
+    <li><a href="https://hive.apache.org/docs/latest/overview-of-major-changes/">Major changes in current Hive</a></li>
+    <li><a href="https://tez.apache.org/">Tez DAG execution model</a> and <a href="https://tez.apache.org/releases/">release information</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-yarn/hadoop-yarn-site/YARN.html">Hadoop YARN architecture</a></li>
+    <li><a href="https://hadoop.apache.org/docs/r3.5.0/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">Hadoop MapReduce tutorial</a></li>
+  </ul>
+</section>
+
+<nav class="topic-pager" aria-label="Previous and next topic"><a href="/bigdata/spark/lab-guide/"><span>Previous topic</span><strong>PySpark environment &amp; lab</strong></a><a href="/bigdata/spark/performance/"><span>Next topic</span><strong>Caching &amp; execution evidence</strong></a></nav></main></div><footer class="footer"><div>Big Data Management and Processing · Eszterházy Károly Catholic University</div><a href="https://github.com/kadamQ/kadamQ.github.io">GitHub repository</a></footer></body></html>
