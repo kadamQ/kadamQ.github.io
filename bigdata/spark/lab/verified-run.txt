@@ -1,0 +1,104 @@
+Spark version: 4.3.0
+Master: local[2]
+AQE enabled: true
+Spark UI while this program is running: http://localhost:4040
+
+Explicit input schema:
+root
+ |-- path: string (nullable = true)
+ |-- response_ms: double (nullable = true)
+
+Input rows: 8
+
+cache() requested persistence; the cached data is not materialized yet.
+Valid rows: 7
+Requested storage level: Disk Memory Deserialized 1x Replicated
+
+Physical plan before the result action:
+== Physical Plan ==
+AdaptiveSparkPlan (9)
++- Project (8)
+   +- HashAggregate (7)
+      +- Exchange (6)
+         +- HashAggregate (5)
+            +- InMemoryTableScan (1)
+                  +- InMemoryRelation (2)
+                        +- * Filter (4)
+                           +- Scan csv  (3)
+
+
+(1) InMemoryTableScan
+Output [2]: [path#0, response_ms#1]
+Arguments: [path#0, response_ms#1]
+
+(2) InMemoryRelation
+Arguments: [path#0, response_ms#1], StorageLevel(disk, memory, deserialized, 1 replicas)
+
+(3) Scan csv 
+Output [2]: [path#0, response_ms#1]
+Batched: false
+Location: InMemoryFileIndex [file:<lab-directory>/requests.csv]
+PushedFilters: [IsNotNull(path), IsNotNull(response_ms)]
+ReadSchema: struct<path:string,response_ms:double>
+
+(4) Filter [codegen id : 1]
+Input [2]: [path#0, response_ms#1]
+Condition : (isnotnull(path#0) AND isnotnull(response_ms#1))
+
+(5) HashAggregate
+Input [2]: [path#0, response_ms#1]
+Keys [1]: [path#0]
+Functions [3]: [partial_sum(response_ms#1), partial_count(1), partial_avg(response_ms#1)]
+Aggregate Attributes [4]: [sum#116, count#117L, sum#118, count#119L]
+Results [5]: [path#0, sum#120, count#121L, sum#122, count#123L]
+
+(6) Exchange
+Input [5]: [path#0, sum#120, count#121L, sum#122, count#123L]
+Arguments: hashpartitioning(path#0, 4), ENSURE_REQUIREMENTS, [plan_id=103]
+
+(7) HashAggregate
+Input [5]: [path#0, sum#120, count#121L, sum#122, count#123L]
+Keys [1]: [path#0]
+Functions [3]: [sum(response_ms#1), count(1), avg(response_ms#1)]
+Aggregate Attributes [3]: [sum(response_ms#1)#83, count(1)#82L, avg(response_ms#1)#84]
+Results [4]: [path#0, sum(response_ms#1)#83 AS total_ms#77, count(1)#82L AS request_count#78L, avg(response_ms#1)#84 AS avg_ms#79]
+
+(8) Project
+Output [5]: [path#0, total_ms#77, request_count#78L, avg_ms#79, (total_ms#77 / cast(request_count#78L as double)) AS avg_from_parts#85]
+Input [4]: [path#0, total_ms#77, request_count#78L, avg_ms#79]
+
+(9) AdaptiveSparkPlan
+Output [5]: [path#0, total_ms#77, request_count#78L, avg_ms#79, avg_from_parts#85]
+Arguments: isFinalPlan=false
+
+
+
+DataFrame result (sum, count, and average):
++--------+--------+-------------+------+--------------+
+|path    |total_ms|request_count|avg_ms|avg_from_parts|
++--------+--------+-------------+------+--------------+
+|/courses|200.0   |2            |100.0 |100.0         |
+|/library|120.0   |2            |60.0  |60.0          |
+|/search |120.0   |3            |40.0  |40.0          |
++--------+--------+-------------+------+--------------+
+
+
+Equivalent Spark SQL result over a temporary view:
++--------+--------+-------------+------+--------------+
+|path    |total_ms|request_count|avg_ms|avg_from_parts|
++--------+--------+-------------+------+--------------+
+|/courses|200.0   |2            |100.0 |100.0         |
+|/library|120.0   |2            |60.0  |60.0          |
+|/search |120.0   |3            |40.0  |40.0          |
++--------+--------+-------------+------+--------------+
+
+
+RDD result (path, average milliseconds):
+('/courses', 100.0)
+('/library', 60.0)
+('/search', 40.0)
+
+Word count (word, occurrences):
+('data', 1)
+('hadoop', 2)
+('spark', 2)

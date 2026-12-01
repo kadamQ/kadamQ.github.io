@@ -1,0 +1,4 @@
+Official Apache Spark vector logo, unchanged.
+Source: https://github.com/apache/spark-website/blob/asf-site/images/spark-logo-rev.svg
+Git blob SHA: fc4f6790218d2b83bc049b4a972598db47f6e8b4
+Apache Spark and its logo are trademarks of the Apache Software Foundation.
